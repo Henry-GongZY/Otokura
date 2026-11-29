@@ -1,0 +1,16 @@
+# macOS & Xcode
+.DS_Store
+*.xcuserstate
+*.xcuserdatad
+DerivedData/
+build/
+.build/
+.swiftpm/
+
+# Generated Xcode project (regenerate via `xcodegen generate`)
+PanMusic.xcodeproj/
+
+# Secrets & local overrides
+*.xcconfig.local
+GoogleService-Info.plist
+Secrets.swift

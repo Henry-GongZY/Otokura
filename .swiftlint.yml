@@ -1,0 +1,28 @@
+included:
+  - App
+  - Packages
+
+excluded:
+  - "**/DerivedData"
+  - "**/.build"
+  - "PanMusic.xcodeproj"
+
+disabled_rules:
+  - trailing_comma
+  - todo
+
+opt_in_rules:
+  - empty_count
+  - force_unwrapping
+
+line_length:
+  warning: 120
+  error: 150
+
+function_body_length:
+  warning: 60
+  error: 100
+
+type_body_length:
+  warning: 300
+  error: 500
