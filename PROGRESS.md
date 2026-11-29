@@ -23,7 +23,7 @@
 - [x] **T3.1** Keychain credential store & local files / bookmark provider (`PanMusicCloud`)
 - [x] **T3.2** WebDAV client with PROPFIND XML parsing & Range GET (`PanMusicCloud`)
 - [x] **T3.3** Local HTTP streaming proxy (`NWListener`) & chunk disk cache (`PanMusicAudio` / `PanMusicCloud`)
-- [ ] **T3.4** Offline download queue manager & incremental cloud scanner (`PanMusicCloud` / `PanMusicLibrary`)
+- [x] **T3.4** Offline download queue manager & incremental cloud scanner (`PanMusicCloud` / `PanMusicLibrary`)
 
 ## Phase 4: Evermusic-Class SwiftUI Interface
 - [ ] **T4.1** Design system, 4-Tab navigation & persistent MiniPlayer (`PanMusicUI`)
