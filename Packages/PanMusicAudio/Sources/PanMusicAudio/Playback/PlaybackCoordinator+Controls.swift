@@ -1,5 +1,6 @@
 import Foundation
 import PanMusicCore
+import PanMusicLibrary
 
 // MARK: - Queue management
 
@@ -51,6 +52,7 @@ extension PlaybackCoordinator {
         currentIndexValue = nil
         playing = false
         await engine.stop()
+        nowPlayingBridge?.clear()
     }
 }
 
@@ -73,9 +75,19 @@ extension PlaybackCoordinator {
             try await engine.play()
             playing = true
             recordPlay(for: item.track)
+            await publishNowPlayingMetadata(for: item.track)
         } catch {
             playing = false
         }
+    }
+
+    /// Publishes track metadata (and artwork when a loader is present) to the
+    /// Now Playing surface.
+    func publishNowPlayingMetadata(for track: Track) async {
+        guard let bridge = nowPlayingBridge else { return }
+        let artwork = await artworkLoader?(track)
+        bridge.updateMetadata(track: track, artworkImage: artwork)
+        bridge.updateProgress(await engine.currentSnapshot())
     }
 
     /// Pauses playback.
@@ -113,6 +125,14 @@ extension PlaybackCoordinator {
     /// Applies an EQ preset through the engine.
     public func applyEQPreset(_ preset: EQPreset) async {
         try? await engine.applyEQPreset(preset)
+    }
+
+    /// Skips forward/backward by `seconds`, clamped to the track bounds.
+    public func skip(by seconds: Double) async {
+        let current = await engine.currentTimeSeconds
+        let duration = await engine.durationSeconds
+        let target = min(max(current + seconds, 0), max(duration, 0))
+        await seek(to: target)
     }
 }
 
@@ -212,6 +232,33 @@ extension PlaybackCoordinator {
         sleepTask = nil
         sleepTimerEnd = nil
         await pause()
+    }
+}
+
+// MARK: - Now Playing integration
+
+extension PlaybackCoordinator {
+    /// Wires `bridge` to this coordinator: metadata/progress publishing plus
+    /// remote command routing (play/pause/next/previous/skip/seek).
+    public func attachNowPlaying(
+        _ bridge: NowPlayingBridge,
+        artworkLoader: (@Sendable (Track) async -> ArtworkImage?)? = nil
+    ) {
+        nowPlayingBridge = bridge
+        self.artworkLoader = artworkLoader
+        bridge.router.actions = [
+            RemoteCommandKind.play: { [weak self] _ in await self?.play() },
+            RemoteCommandKind.pause: { [weak self] _ in await self?.pause() },
+            RemoteCommandKind.togglePlayPause: { [weak self] _ in await self?.togglePlayPause() },
+            RemoteCommandKind.next: { [weak self] _ in await self?.next() },
+            RemoteCommandKind.previous: { [weak self] _ in await self?.previous() },
+            RemoteCommandKind.skipForward: { [weak self] _ in await self?.skip(by: 15) },
+            RemoteCommandKind.skipBackward: { [weak self] _ in await self?.skip(by: -15) },
+            RemoteCommandKind.changePosition: { [weak self] position in
+                await self?.seek(to: position ?? 0)
+            },
+        ]
+        bridge.registerCommands()
     }
 }
 

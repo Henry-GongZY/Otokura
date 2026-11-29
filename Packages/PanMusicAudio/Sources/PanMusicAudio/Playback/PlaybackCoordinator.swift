@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import PanMusicCore
+import PanMusicLibrary
 
 /// Queue and transport coordinator driving an `AudioEngineProtocol`.
 ///
@@ -13,7 +14,10 @@ public final class PlaybackCoordinator {
     /// Resolves the playable URL for a track; injectable so the local
     /// streaming proxy can be wired in later (T3.3).
     public var trackURLResolver: @Sendable (Track) -> URL?
+    /// Loads artwork for the Now Playing surface (injected by the app layer).
+    public var artworkLoader: (@Sendable (Track) async -> ArtworkImage?)?
 
+    var nowPlayingBridge: NowPlayingBridge?
     let engine: any AudioEngineProtocol
     let repository: any LibraryRepositoryProtocol
 
@@ -40,11 +44,13 @@ public final class PlaybackCoordinator {
         repository: any LibraryRepositoryProtocol,
         trackURLResolver: @escaping @Sendable (Track) -> URL? = { track in
             track.filePath.map { URL(fileURLWithPath: $0) }
-        }
+        },
+        nowPlayingBridge: NowPlayingBridge? = nil
     ) {
         self.engine = engine
         self.repository = repository
         self.trackURLResolver = trackURLResolver
+        self.nowPlayingBridge = nowPlayingBridge
         observationTask = Task { [weak self] in
             // Weakly held so the loop terminates once the coordinator is
             // released; MainActor isolation keeps snapshot handling serialized.
@@ -104,6 +110,7 @@ public final class PlaybackCoordinator {
     /// Applies one engine snapshot to observable state and reacts to finish.
     func processSnapshot(_ snapshot: PlaybackSnapshot) {
         snapshotValue = snapshot
+        nowPlayingBridge?.updateProgress(snapshot)
         if snapshot.status == .finished {
             Task { await handleFinished() }
         }
