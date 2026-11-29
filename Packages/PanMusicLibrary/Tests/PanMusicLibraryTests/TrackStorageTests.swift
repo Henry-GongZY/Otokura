@@ -190,7 +190,7 @@ final class TrackStorageTests: XCTestCase {
         try await database.upsertTrack(track)
 
         try await database.setFavorite(trackID: track.id, isFavorite: true)
-        var fetchedOpt = try await database.fetchTrack(id: track.id)
+        let fetchedOpt = try await database.fetchTrack(id: track.id)
         var fetched = try XCTUnwrap(fetchedOpt)
         XCTAssertTrue(fetched.isFavorite)
 

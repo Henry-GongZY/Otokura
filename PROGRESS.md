@@ -10,7 +10,7 @@
 ## Phase 1: Domain Models, Local Library & Metadata Engine
 - [x] **T1.1** Define core domain models & protocols (`PanMusicCore`)
 - [x] **T1.2** Setup GRDB schema, migrations & FTS5 search (`PanMusicLibrary`)
-- [ ] **T1.3** Implement audio metadata extractor & LRC parser (`PanMusicLibrary`)
+- [x] **T1.3** Implement audio metadata extractor & LRC parser (`PanMusicLibrary`)
 - [ ] **T1.4** Implement artwork disk cache & repository queries (`PanMusicLibrary`)
 
 ## Phase 2: Core Audio Engine & System Playback Controls

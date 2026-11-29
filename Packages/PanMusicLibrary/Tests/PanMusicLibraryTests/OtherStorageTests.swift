@@ -52,7 +52,7 @@ final class OtherStorageTests: XCTestCase {
             totalBytes: 4096)
         try await database.upsertDownloadTask(task)
 
-        var fetchedOpt = try await database.fetchDownloadTask(id: task.id)
+        let fetchedOpt = try await database.fetchDownloadTask(id: task.id)
         var fetched = try XCTUnwrap(fetchedOpt)
         XCTAssertEqual(fetched.state, .pending)
         XCTAssertEqual(fetched.progress, 0, accuracy: 1e-9)
