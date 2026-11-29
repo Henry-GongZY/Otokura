@@ -4,7 +4,7 @@
 
 ## Phase 0: Project Scaffolding & AI Collaboration Base
 - [x] **T0.1** Write `AGENTS.md`, `WORK_PLAN.md`, and `PROGRESS.md`
-- [ ] **T0.2** Initialize 5 local Swift Packages, `project.yml`, and `App/` shell (pending `xcode-select` + `xcodegen` verification on iOS Simulator)
+- [x] **T0.2** Initialize 5 local Swift Packages, `project.yml`, and `App/` shell (verified: all package tests + xcodegen + iOS Simulator build exit 0)
 - [x] **T0.3** Add `.swiftlint.yml` and `scripts/verify.sh`
 
 ## Phase 1: Domain Models, Local Library & Metadata Engine
