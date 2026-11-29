@@ -72,3 +72,25 @@ public protocol AudioSessionSystem: Sendable {
     /// Live stream of system audio session events.
     func events() async -> AsyncStream<AudioSessionEvent>
 }
+
+#if !os(iOS)
+/// No-op session system for platforms without `AVAudioSession` (e.g. macOS
+/// unit tests and AppKit builds).
+public struct NoOpAudioSessionSystem: AudioSessionSystem {
+    public init() {}
+
+    public func configureForPlayback() async throws {}
+
+    public func activate() async throws {}
+
+    public func deactivate() async {}
+
+    public func currentRouteInfo() async -> AudioRouteInfo {
+        AudioRouteInfo(outputName: "Default Output", outputType: "builtin", isWireless: false)
+    }
+
+    public func events() async -> AsyncStream<AudioSessionEvent> {
+        AsyncStream { $0.finish() }
+    }
+}
+#endif

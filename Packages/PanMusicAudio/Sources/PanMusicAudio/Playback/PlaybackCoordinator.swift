@@ -13,7 +13,7 @@ import PanMusicLibrary
 public final class PlaybackCoordinator {
     /// Resolves the playable URL for a track; injectable so the local
     /// streaming proxy can be wired in later (T3.3).
-    public var trackURLResolver: @Sendable (Track) -> URL?
+    public var trackURLResolver: @Sendable (Track) async -> URL?
     /// Loads artwork for the Now Playing surface (injected by the app layer).
     public var artworkLoader: (@Sendable (Track) async -> ArtworkImage?)?
 
@@ -42,7 +42,7 @@ public final class PlaybackCoordinator {
     public init(
         engine: any AudioEngineProtocol,
         repository: any LibraryRepositoryProtocol,
-        trackURLResolver: @escaping @Sendable (Track) -> URL? = { track in
+        trackURLResolver: @escaping @Sendable (Track) async -> URL? = { track in
             track.filePath.map { URL(fileURLWithPath: $0) }
         },
         nowPlayingBridge: NowPlayingBridge? = nil

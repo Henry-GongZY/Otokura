@@ -66,7 +66,7 @@ extension PlaybackCoordinator {
         }
         guard let current = currentIndexValue, queueItems.indices.contains(current) else { return }
         let item = queueItems[current]
-        guard let url = trackURLResolver(item.track) else {
+        guard let url = await trackURLResolver(item.track) else {
             playing = false
             return
         }
