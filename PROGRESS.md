@@ -11,7 +11,7 @@
 - [x] **T1.1** Define core domain models & protocols (`PanMusicCore`)
 - [x] **T1.2** Setup GRDB schema, migrations & FTS5 search (`PanMusicLibrary`)
 - [x] **T1.3** Implement audio metadata extractor & LRC parser (`PanMusicLibrary`)
-- [ ] **T1.4** Implement artwork disk cache & repository queries (`PanMusicLibrary`)
+- [x] **T1.4** Implement artwork disk cache & repository queries (`PanMusicLibrary`)
 
 ## Phase 2: Core Audio Engine & System Playback Controls
 - [ ] **T2.1** Audio session & interruption coordinator (`PanMusicAudio`)
