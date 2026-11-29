@@ -8,7 +8,7 @@
 - [x] **T0.3** Add `.swiftlint.yml` and `scripts/verify.sh`
 
 ## Phase 1: Domain Models, Local Library & Metadata Engine
-- [ ] **T1.1** Define core domain models & protocols (`PanMusicCore`)
+- [x] **T1.1** Define core domain models & protocols (`PanMusicCore`)
 - [ ] **T1.2** Setup GRDB schema, migrations & FTS5 search (`PanMusicLibrary`)
 - [ ] **T1.3** Implement audio metadata extractor & LRC parser (`PanMusicLibrary`)
 - [ ] **T1.4** Implement artwork disk cache & repository queries (`PanMusicLibrary`)
