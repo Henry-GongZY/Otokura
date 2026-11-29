@@ -15,7 +15,7 @@
 
 ## Phase 2: Core Audio Engine & System Playback Controls
 - [x] **T2.1** Audio session & interruption coordinator (`PanMusicAudio`)
-- [ ] **T2.2** `AVAudioEngine` player + 10-band EQ + playback rate (`PanMusicAudio`)
+- [x] **T2.2** `AVAudioEngine` player + 10-band EQ + playback rate (`PanMusicAudio`)
 - [ ] **T2.3** Playback queue, shuffle/repeat & sleep timer (`PanMusicAudio`)
 - [ ] **T2.4** Lock Screen (`MPNowPlayingInfoCenter`), remote commands & AirPlay (`PanMusicAudio`)
 
