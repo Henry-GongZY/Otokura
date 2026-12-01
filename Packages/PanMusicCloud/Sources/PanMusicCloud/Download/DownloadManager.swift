@@ -126,6 +126,17 @@ public actor DownloadManager {
         tasks[id]
     }
 
+    /// Removes a task from tracking and deletes its persisted row.
+    public func deleteTask(id: UUID) async {
+        tasks.removeValue(forKey: id)
+        providers.removeValue(forKey: id)
+        runningIDs.remove(id)
+        pausedIDs.remove(id)
+        if let repository {
+            try? await repository.deleteDownloadTask(id: id)
+        }
+    }
+
     /// All tasks, newest first.
     public func allTasks() -> [DownloadTask] {
         tasks.values.sorted { $0.createdAt > $1.createdAt }

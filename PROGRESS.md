@@ -28,7 +28,7 @@
 ## Phase 4: Evermusic-Class SwiftUI Interface
 - [x] **T4.1** Design system, 4-Tab navigation & persistent MiniPlayer (`PanMusicUI`)
 - [x] **T4.2** Library home, category lists & FTS5 debounced search (`PanMusicUI`)
-- [ ] **T4.3** Playlist management, WebDAV setup, remote file browser & download queue UI (`PanMusicUI`)
+- [x] **T4.3** Playlist management, WebDAV setup, remote file browser & download queue UI (`PanMusicUI`)
 - [ ] **T4.4** Full-screen Now Playing sheet, synced LRC lyrics & 10-band EQ sheet (`PanMusicUI`)
 - [ ] **T4.5** Settings & storage/cache cleanup management (`PanMusicUI`)
 
