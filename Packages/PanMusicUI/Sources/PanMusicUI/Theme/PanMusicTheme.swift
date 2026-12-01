@@ -1,4 +1,5 @@
 import SwiftUI
+import PanMusicCore
 
 /// Design tokens for the PanMusic dark theme.
 public enum PanMusicTheme {
@@ -47,5 +48,23 @@ public extension View {
             RoundedRectangle(cornerRadius: PanMusicTheme.cornerMedium)
                 .fill(PanMusicTheme.surface)
         )
+    }
+}
+
+public extension BuiltInPreset {
+    /// Localized Chinese display name for built-in EQ presets.
+    var displayTitle: String {
+        switch self {
+        case .flat: "平坦"
+        case .bassBoost: "重低音"
+        case .trebleBoost: "高音增强"
+        case .vocalBoost: "人声"
+        case .pop: "流行"
+        case .rock: "摇滚"
+        case .jazz: "爵士"
+        case .classical: "古典"
+        case .electronic: "电子"
+        case .hipHop: "嘻哈"
+        }
     }
 }

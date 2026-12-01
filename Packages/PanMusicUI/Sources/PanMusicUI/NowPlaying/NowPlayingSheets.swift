@@ -68,7 +68,7 @@ struct EqualizerSheet: View {
                     Button {
                         Task { await viewModel.selectPreset(kind) }
                     } label: {
-                        Text(presetLabel(kind))
+                        Text(kind.displayTitle)
                             .font(PanMusicTheme.captionFont)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -112,21 +112,6 @@ struct EqualizerSheet: View {
                 .font(PanMusicTheme.captionFont.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 48, alignment: .trailing)
-        }
-    }
-
-    private func presetLabel(_ kind: BuiltInPreset) -> String {
-        switch kind {
-        case .flat: "平坦"
-        case .bassBoost: "重低音"
-        case .trebleBoost: "高音增强"
-        case .vocalBoost: "人声"
-        case .pop: "流行"
-        case .rock: "摇滚"
-        case .jazz: "爵士"
-        case .classical: "古典"
-        case .electronic: "电子"
-        case .hipHop: "嘻哈"
         }
     }
 }

@@ -142,6 +142,20 @@ public actor DownloadManager {
         tasks.values.sorted { $0.createdAt > $1.createdAt }
     }
 
+    /// Total bytes occupied by completed offline files in `destinationDirectory`.
+    public func totalStorageBytes() -> Int64 {
+        let fileManager = FileManager.default
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: destinationDirectory,
+            includingPropertiesForKeys: [.fileSizeKey]) else {
+            return 0
+        }
+        return urls.reduce(0) { sum, url in
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return sum + Int64(size)
+        }
+    }
+
     /// Number of tasks currently transferring.
     public func runningCount() -> Int {
         runningIDs.count
