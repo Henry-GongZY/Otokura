@@ -34,8 +34,38 @@ targets:
       - path: App
     info:
       path: App/Info.plist
+      properties:
+        CFBundleDisplayName: PanMusic
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.panmusic.ios.oauth
+            CFBundleURLSchemes:
+              - panmusic
+        ITSAppUsesNonExemptEncryption: false
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSBonjourServices:
+          - _smb._tcp
+          - _http._tcp
+        NSLocalNetworkUsageDescription: PanMusic 需要访问本地网络以发现并连接局域网 SMB/WebDAV 音乐库以及启用 Wi-Fi 无线传歌。
+        UIBackgroundModes:
+          - audio
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     entitlements:
       path: App/PanMusic.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.panmusic.ios
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.panmusic.ios
@@ -44,6 +74,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
+      - target: PanMusicWidgets
+        embed: true
       - package: PanMusicCore
       - package: PanMusicLibrary
       - package: PanMusicCloud
@@ -51,3 +83,38 @@ targets:
       - package: PanMusicUI
     scheme:
       testTargets: []
+
+  PanMusicWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Widgets
+      - path: App/Intents
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: PanMusic Widgets
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/PanMusicWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.panmusic.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.panmusic.ios.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/PanMusicWidgets.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    dependencies:
+      - package: PanMusicCore
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: AppIntents.framework

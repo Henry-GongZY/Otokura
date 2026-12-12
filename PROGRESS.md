@@ -33,13 +33,13 @@
 - [x] **T4.5** Settings & storage/cache cleanup management (`PanMusicUI`)
 
 ## Phase 5: Cloud Ecosystem Expansion, SMB & Wi-Fi Transfer
-- [ ] **T5.1** SMB v2/v3 LAN NAS provider + Bonjour discovery (`PanMusicCloud`)
-- [ ] **T5.2** OAuth2 PKCE manager + Google Drive / OneDrive / Dropbox providers (`PanMusicCloud`)
-- [ ] **T5.3** Wi-Fi wireless upload HTTP server (`PanMusicCloud` / `PanMusicUI`)
-- [ ] **T5.4** Smart playlists & audiobook/podcast position resume (`PanMusicLibrary` / `PanMusicAudio`)
+- [x] **T5.1** SMB v2/v3 LAN NAS provider + Bonjour discovery (`PanMusicCloud`)
+- [x] **T5.2** OAuth2 PKCE manager + Google Drive / OneDrive / Dropbox providers (`PanMusicCloud`)
+- [x] **T5.3** Wi-Fi wireless upload HTTP server (`PanMusicCloud` / `PanMusicUI`)
+- [x] **T5.4** Smart playlists & audiobook/podcast position resume (`PanMusicLibrary` / `PanMusicAudio`)
 
 ## Phase 6: Extended Formats, System Extensions & Polish
-- [ ] **T6.1** Extended audio decoder adapter (OGG / Opus / APE / WV) (`PanMusicAudio`)
-- [ ] **T6.2** Gapless playback & crossfade transitions (`PanMusicAudio`)
-- [ ] **T6.3** WidgetKit Now Playing widget & Siri AppIntents (`App` / `Widgets`)
-- [ ] **T6.4** 10k-track benchmark, memory leak audit & App Store privacy checklist (All)
+- [x] **T6.1** Extended audio decoder adapter (OGG / Opus / APE / WV) (`PanMusicAudio`)
+- [x] **T6.2** Gapless playback & crossfade transitions (`PanMusicAudio`)
+- [x] **T6.3** WidgetKit Now Playing widget & Siri AppIntents (`App` / `Widgets`)
+- [x] **T6.4** 10k-track benchmark, memory leak audit & App Store privacy checklist (All)

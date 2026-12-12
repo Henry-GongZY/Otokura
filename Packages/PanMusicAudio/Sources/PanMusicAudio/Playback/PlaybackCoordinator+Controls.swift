@@ -22,6 +22,7 @@ extension PlaybackCoordinator {
     public func addToQueue(_ track: Track) {
         queueItems.append(PlayQueueItem(track: track))
         originalQueueItems = nil
+        Task { await refreshPreloadedNextTrack() }
     }
 
     /// Inserts a track right after the current one ("play next").
@@ -30,6 +31,7 @@ extension PlaybackCoordinator {
         let clamped = min(insertIndex, queueItems.count)
         queueItems.insert(PlayQueueItem(track: track), at: clamped)
         originalQueueItems = nil
+        Task { await refreshPreloadedNextTrack() }
     }
 
     /// Removes the queue item at `index`; keeps the current index stable.
@@ -43,14 +45,19 @@ extension PlaybackCoordinator {
                 currentIndexValue = queueItems.isEmpty ? nil : queueItems.count - 1
             }
         }
+        Task { await refreshPreloadedNextTrack() }
     }
 
     /// Clears the queue and stops playback.
     public func clearQueue() async {
+        await persistResumePositionForCurrentTrack()
         queueItems.removeAll()
         originalQueueItems = nil
         currentIndexValue = nil
         playing = false
+        if let gaplessEngine = engine as? any GaplessCrossfadeEngineProtocol {
+            try? await gaplessEngine.prepareNext(url: nil)
+        }
         await engine.stop()
         nowPlayingBridge?.clear()
     }
@@ -62,6 +69,9 @@ extension PlaybackCoordinator {
     /// Loads (and records a play for) the item at `index` and starts playback.
     public func play(at index: Int? = nil) async {
         if let index, queueItems.indices.contains(index) {
+            if let existing = currentIndexValue, existing != index {
+                await persistResumePositionForCurrentTrack()
+            }
             currentIndexValue = index
         }
         guard let current = currentIndexValue, queueItems.indices.contains(current) else { return }
@@ -72,10 +82,12 @@ extension PlaybackCoordinator {
         }
         do {
             try await engine.load(url: url)
+            await applyResumePositionIfNeeded(for: item.track, queueIndex: current)
             try await engine.play()
             playing = true
             recordPlay(for: item.track)
             await publishNowPlayingMetadata(for: item.track)
+            await refreshPreloadedNextTrack()
         } catch {
             playing = false
         }
@@ -93,6 +105,7 @@ extension PlaybackCoordinator {
     /// Pauses playback.
     public func pause() async {
         guard playing else { return }
+        await persistResumePositionForCurrentTrack()
         await engine.pause()
         playing = false
     }
@@ -108,6 +121,7 @@ extension PlaybackCoordinator {
 
     /// Stops playback and rewinds to the start of the current track.
     public func stop() async {
+        await persistResumePositionForCurrentTrack()
         await engine.stop()
         playing = false
     }
@@ -115,6 +129,7 @@ extension PlaybackCoordinator {
     /// Seeks the current track to `seconds`.
     public func seek(to seconds: Double) async {
         try? await engine.seek(to: seconds)
+        await persistResumeAfterSeek(to: seconds)
     }
 
     /// Applies a playback rate within [0.5, 2.0]; invalid rates are ignored.
@@ -167,6 +182,7 @@ extension PlaybackCoordinator {
         } else {
             applyShuffle()
         }
+        Task { await refreshPreloadedNextTrack() }
     }
 
     private func applyShuffle() {
@@ -204,6 +220,7 @@ extension PlaybackCoordinator {
         case .all: .one
         case .one: .off
         }
+        Task { await refreshPreloadedNextTrack() }
     }
 }
 

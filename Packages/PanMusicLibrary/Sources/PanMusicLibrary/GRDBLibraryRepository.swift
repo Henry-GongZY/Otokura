@@ -33,6 +33,16 @@ public final class GRDBLibraryRepository: LibraryRepositoryProtocol, Sendable {
         try await database.fetchAllTracks()
     }
 
+    /// Fetches a paged slice of tracks ordered by title for virtualized scroll rendering.
+    public func tracksPage(offset: Int, limit: Int) async throws -> [Track] {
+        try await database.fetchTracksPage(offset: offset, limit: limit)
+    }
+
+    /// Total number of tracks stored in the library.
+    public func trackCount() async throws -> Int {
+        try await database.fetchTrackCount()
+    }
+
     public func searchTracks(query: String) async throws -> [Track] {
         try await database.searchTracks(query: query)
     }

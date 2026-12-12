@@ -30,7 +30,12 @@ public struct PanMusicRootView: View {
         }
         .task {
             if appModel == nil {
-                appModel = try? await AppModel.standard()
+                if let loaded = try? await AppModel.standard() {
+                    await loaded.activateAudioSession()
+                    await loaded.bindSystemIntegrations()
+                    await loaded.rehydrateCloudProviders()
+                    appModel = loaded
+                }
             }
         }
         .panMusicTheme()
@@ -48,31 +53,38 @@ public struct PanMusicRootView: View {
 
     private func tabRoot(appModel: AppModel) -> some View {
         TabView(selection: $selectedTab) {
-            LibraryHomeView(appModel: appModel)
+            tabContent(LibraryHomeView(appModel: appModel), appModel: appModel)
                 .tabItem { Label("曲库", systemImage: "music.note.list") }
                 .tag(AppTab.library)
 
-            PlaylistsView(appModel: appModel)
-                .tabItem { Label("歌单", systemImage: "music.note.stack") }
+            tabContent(PlaylistsView(appModel: appModel), appModel: appModel)
+                .tabItem { Label("歌单", systemImage: "rectangle.stack.fill") }
                 .tag(AppTab.playlists)
 
-            CloudView(appModel: appModel)
+            tabContent(CloudView(appModel: appModel), appModel: appModel)
                 .tabItem { Label("云盘", systemImage: "cloud.fill") }
                 .tag(AppTab.cloud)
 
-            SettingsView(appModel: appModel)
+            tabContent(SettingsView(appModel: appModel), appModel: appModel)
                 .tabItem { Label("设置", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            MiniPlayerBar(player: appModel.player) {
-                showsNowPlaying = true
-            }
         }
         .sheet(isPresented: $showsNowPlaying) {
             NowPlayingView(appModel: appModel)
         }
         .tint(PanMusicTheme.accent)
+    }
+
+    private func tabContent<Content: View>(
+        _ content: Content,
+        appModel: AppModel
+    ) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                MiniPlayerBar(player: appModel.player) {
+                    showsNowPlaying = true
+                }
+            }
     }
 }
 

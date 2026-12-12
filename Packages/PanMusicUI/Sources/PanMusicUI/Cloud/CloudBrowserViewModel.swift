@@ -1,25 +1,34 @@
 import Foundation
 import Observation
-import PanMusicCore
 import PanMusicAudio
-import PanMusicLibrary
 import PanMusicCloud
+import PanMusicCore
+import PanMusicLibrary
 
-/// View model for the Cloud tab: account mounting, WebDAV setup, remote file
-/// browsing with breadcrumbs, and the offline download queue.
+/// View model for the Cloud tab: multi-provider mounting (Google Drive, OneDrive,
+/// Dropbox, SMB/NAS, WebDAV, Local), remote browsing, library scanning, and downloads.
 @MainActor
 @Observable
 public final class CloudBrowserViewModel {
-    private let appModel: AppModel
-    private let keychain: KeychainStore
+    let appModel: AppModel
+    let keychain: KeychainStore
+    let smbDiscovery: SMBBonjourDiscovery
+    let oauthConnector: any CloudOAuthConnecting
+    let smbBuilder: any SMBProviderBuilding
+    let bookmarkStore: DirectoryBookmarkStore
+    let userDefaults: UserDefaults
 
     public private(set) var accounts: [CloudAccount] = []
     public private(set) var selectedAccount: CloudAccount?
     public private(set) var breadcrumbs: [String] = []
     public private(set) var items: [CloudItem] = []
     public private(set) var downloadTasks: [DownloadTask] = []
+    public private(set) var discoveredSMBServers: [DiscoveredSMBServer] = []
     public private(set) var isLoading = false
-    public private(set) var statusMessage: String?
+    public private(set) var isConnecting = false
+    public private(set) var isScanningSMB = false
+    public private(set) var isScanningLibrary = false
+    public var statusMessage: String?
 
     // MARK: - WebDAV form fields
 
@@ -27,19 +36,58 @@ public final class CloudBrowserViewModel {
     public var webDAVServerURL = ""
     public var webDAVUsername = ""
     public var webDAVPassword = ""
+    public var webDAVTrustSelfSigned = false
 
-    private var progressConsumer: Task<Void, Never>?
+    // MARK: - SMB form fields
 
-    public init(appModel: AppModel, keychain: KeychainStore = KeychainStore(service: "com.panmusic.ios")) {
+    public var smbName = ""
+    public var smbHost = ""
+    public var smbPort = ""
+    public var smbShareName = ""
+    public var smbUsername = ""
+    public var smbPassword = ""
+    public var smbRequireEncryption = false
+
+    // MARK: - OAuth form fields
+
+    public var oauthDisplayName = ""
+    public var oauthClientID = ""
+    public var oauthTenant = "common"
+    public var oauthRedirectURI = CloudProviderFactory.defaultOAuthRedirectString
+
+    nonisolated(unsafe) private var progressConsumer: Task<Void, Never>?
+    nonisolated(unsafe) var smbDiscoveryTask: Task<Void, Never>?
+
+    public init(
+        appModel: AppModel,
+        keychain: KeychainStore = KeychainStore(service: "com.panmusic.ios"),
+        smbDiscovery: SMBBonjourDiscovery = SMBBonjourDiscovery(),
+        oauthConnector: any CloudOAuthConnecting = DefaultCloudOAuthConnector(),
+        smbBuilder: any SMBProviderBuilding = DefaultSMBProviderBuilder(),
+        bookmarkStore: DirectoryBookmarkStore = CloudProviderFactory.defaultBookmarkStore(),
+        userDefaults: UserDefaults = .standard
+    ) {
         self.appModel = appModel
         self.keychain = keychain
+        self.smbDiscovery = smbDiscovery
+        self.oauthConnector = oauthConnector
+        self.smbBuilder = smbBuilder
+        self.bookmarkStore = bookmarkStore
+        self.userDefaults = userDefaults
+
+        let downloadManager = appModel.downloadManager
         progressConsumer = Task { [weak self] in
-            guard let self else { return }
-            let stream = await self.appModel.downloadManager.progressStream()
+            let stream = await downloadManager.progressStream()
             for await task in stream {
+                guard let self else { break }
                 await self.applyDownloadUpdate(task)
             }
         }
+    }
+
+    deinit {
+        progressConsumer?.cancel()
+        smbDiscoveryTask?.cancel()
     }
 
     @MainActor
@@ -53,26 +101,50 @@ public final class CloudBrowserViewModel {
 
     var downloadManager: DownloadManager { appModel.downloadManager }
 
+    func setSelectedAccount(_ account: CloudAccount?) {
+        selectedAccount = account
+    }
+
+    func setConnecting(_ value: Bool) {
+        isConnecting = value
+    }
+
+    func setScanningSMB(_ value: Bool) {
+        isScanningSMB = value
+    }
+
+    func setScanningLibrary(_ value: Bool) {
+        isScanningLibrary = value
+    }
+
+    func setDiscoveredSMBServers(_ servers: [DiscoveredSMBServer]) {
+        discoveredSMBServers = servers
+    }
+
     // MARK: - Accounts
 
-    /// Loads mounted accounts and opens the first one.
+    /// Loads persisted accounts, restores unmounted runtime providers, and opens the active one.
     public func loadAccounts() async {
         accounts = (try? await appModel.repository.cloudAccounts()) ?? []
+        await rehydratePersistedAccounts()
         if let selected = selectedAccount {
-            selectedAccount = accounts.first { $0.id == selected.id }
+            selectedAccount = accounts.first { $0.id == selected.id } ?? accounts.first
         } else {
             selectedAccount = accounts.first
         }
         if let account = selectedAccount {
             await openRoot(of: account)
+        } else {
+            breadcrumbs = []
+            items = []
         }
     }
 
     /// Persists + tests a WebDAV mount and selects it.
     @discardableResult
     public func addWebDAVAccount() async -> Bool {
-        let name = webDAVName.trimmingCharacters(in: .whitespaces)
-        let serverURL = webDAVServerURL.trimmingCharacters(in: .whitespaces)
+        let name = webDAVName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let serverURL = webDAVServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let url = URL(string: serverURL), url.scheme != nil else {
             statusMessage = "名称或服务器地址无效"
             return false
@@ -87,18 +159,21 @@ public final class CloudBrowserViewModel {
             username: webDAVUsername,
             password: webDAVPassword,
             authMethod: .basic,
-            trustSelfSigned: false)
+            trustSelfSigned: webDAVTrustSelfSigned)
         let provider = WebDAVProvider(account: account, configuration: configuration)
 
+        isConnecting = true
+        defer { isConnecting = false }
         do {
             try await provider.testConnection()
         } catch {
-            statusMessage = "连接失败：\(error)"
+            statusMessage = "连接失败：\(error.localizedDescription)"
             return false
         }
-        try? await keychain.save(webDAVPassword, accountID: account.id, field: .password)
+        try? keychain.save(webDAVPassword, accountID: account.id, field: .password)
         try? await appModel.repository.upsert(cloudAccount: account)
         appModel.mount(provider: provider)
+        selectedAccount = account
         statusMessage = "已连接 \(name)"
         webDAVPassword = ""
         await loadAccounts()
@@ -116,18 +191,20 @@ public final class CloudBrowserViewModel {
     public func mount(provider: any CloudProviderProtocol, account: CloudAccount) async {
         try? await appModel.repository.upsert(cloudAccount: account)
         appModel.mount(provider: provider)
+        selectedAccount = account
         await loadAccounts()
     }
 
     // MARK: - Browsing
 
-    private func provider(for account: CloudAccount) -> (any CloudProviderProtocol)? {
+    func provider(for account: CloudAccount) -> (any CloudProviderProtocol)? {
         appModel.mountedProviders[account.id]
     }
 
-    private func openRoot(of account: CloudAccount) async {
+    func openRoot(of account: CloudAccount) async {
         guard let provider = provider(for: account) else {
             items = []
+            statusMessage = "未能初始化存储提供方，请移除后重新挂载"
             return
         }
         breadcrumbs = []
@@ -142,11 +219,11 @@ public final class CloudBrowserViewModel {
             statusMessage = nil
         } catch {
             items = []
-            statusMessage = "浏览失败：\(error)"
+            statusMessage = "浏览失败：\(error.localizedDescription)"
         }
     }
 
-    /// Descends into a directory item.
+    /// Descends into a directory item or downloads a file item.
     public func open(_ item: CloudItem) async {
         guard let account = selectedAccount, let provider = provider(for: account) else { return }
         guard item.isDirectory else {
@@ -191,7 +268,7 @@ public final class CloudBrowserViewModel {
                 fileName: item.name)
             statusMessage = "已加入下载队列：\(item.name)"
         } catch {
-            statusMessage = "下载失败：\(error)"
+            statusMessage = "下载失败：\(error.localizedDescription)"
         }
     }
 

@@ -3,24 +3,29 @@ import PanMusicCore
 @testable import PanMusicAudio
 
 /// Deterministic in-memory engine used to drive coordinator tests quickly.
-actor MockPlaybackEngine: AudioEngineProtocol {
+actor MockPlaybackEngine: GaplessCrossfadeEngineProtocol {
     private(set) var loadedURL: URL?
+    private(set) var preloadedNextURL: URL?
+    private(set) var transitionMode: AudioTransitionMode = .gapless
+    private(set) var prepareNextHistory: [URL?] = []
     private(set) var status: PlaybackStatus = .idle
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
+    private var defaultDuration: Double = 10
     private(set) var rate: Float = 1
     private(set) var volume: Float = 1
     private(set) var seekCount = 0
     private(set) var playCount = 0
     private(set) var loadCount = 0
     private var continuation: AsyncStream<PlaybackSnapshot>.Continuation?
+    private var transitionContinuation: AsyncStream<AudioTransitionEvent>.Continuation?
 
     func load(url: URL) async throws {
         loadedURL = url
         loadCount += 1
         status = .stopped
         position = 0
-        duration = 10
+        duration = defaultDuration
         yield()
     }
 
@@ -83,6 +88,25 @@ actor MockPlaybackEngine: AudioEngineProtocol {
         return stream
     }
 
+    func setTransitionMode(_ mode: AudioTransitionMode) async throws {
+        try mode.validate()
+        transitionMode = mode
+        if mode == .off {
+            preloadedNextURL = nil
+        }
+    }
+
+    func prepareNext(url: URL?) async throws {
+        preloadedNextURL = url
+        prepareNextHistory.append(url)
+    }
+
+    func transitionEventStream() async -> AsyncStream<AudioTransitionEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: AudioTransitionEvent.self)
+        self.transitionContinuation = continuation
+        return stream
+    }
+
     var currentTimeSeconds: Double {
         position
     }
@@ -98,6 +122,22 @@ actor MockPlaybackEngine: AudioEngineProtocol {
         status = .finished
         position = duration
         yield()
+    }
+
+    func setDefaultDuration(_ seconds: Double) {
+        defaultDuration = seconds
+    }
+
+    /// Simulates the engine seamlessly transitioning to the staged next URL.
+    func simulateTransitionToPreloaded() {
+        guard let next = preloadedNextURL else { return }
+        loadedURL = next
+        preloadedNextURL = nil
+        position = 0
+        duration = defaultDuration
+        status = .playing
+        yield()
+        transitionContinuation?.yield(.advancedToPreloaded(url: next))
     }
 
     func advance(to seconds: Double) {

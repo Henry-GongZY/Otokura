@@ -23,6 +23,8 @@ public final class AppModel {
     /// Mounted cloud providers keyed by account id (populated by the Cloud tab).
     public private(set) var mountedProviders: [UUID: any CloudProviderProtocol] = [:]
 
+    var widgetStore: WidgetPlaybackStore = .shared
+    nonisolated(unsafe) var widgetSyncTask: Task<Void, Never>?
     private var artworkAccentCache: [String: AccentColor] = [:]
 
     /// Dependency-injected initializer used by previews and tests.
@@ -45,6 +47,10 @@ public final class AppModel {
         self.nowPlaying = nowPlaying
         self.downloadManager = downloadManager
         wirePlayer()
+    }
+
+    deinit {
+        widgetSyncTask?.cancel()
     }
 
     /// Standard app wiring with on-disk storage.

@@ -1,0 +1,190 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// RFC 7636 PKCE verifier and S256 challenge pair.
+public struct PKCEChallenge: Equatable, Hashable, Sendable {
+    /// Cryptographically random high-entropy verifier string (43–128 URL-safe characters).
+    public let codeVerifier: String
+    /// `BASE64URL(SHA256(ASCII(codeVerifier)))` sent in the authorization URL.
+    public let codeChallenge: String
+    /// Challenge method (`"S256"`).
+    public let method: String
+
+    /// Generates a fresh PKCE verifier/challenge pair using `byteCount` random bytes (default 32 -> 43 chars).
+    public static func generate(byteCount: Int = 32) -> PKCEChallenge {
+        let clampedCount = min(max(byteCount, 32), 96)
+        var bytes = [UInt8](repeating: 0, count: clampedCount)
+        let status = SecRandomCopyBytes(kSecRandomDefault, clampedCount, &bytes)
+        if status != errSecSuccess {
+            var generator = SystemRandomNumberGenerator()
+            for index in 0..<clampedCount {
+                bytes[index] = UInt8.random(in: 0...255, using: &generator)
+            }
+        }
+        let verifier = base64URLEncode(Data(bytes))
+        return challenge(forVerifier: verifier)
+    }
+
+    /// Computes the deterministic S256 PKCE challenge for an explicit `verifier`.
+    public static func challenge(forVerifier verifier: String) -> PKCEChallenge {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        let encodedChallenge = base64URLEncode(Data(digest))
+        return PKCEChallenge(
+            codeVerifier: verifier,
+            codeChallenge: encodedChallenge,
+            method: "S256"
+        )
+    }
+
+    /// Generates a URL-safe random `state` token for CSRF protection.
+    public static func generateState(byteCount: Int = 24) -> String {
+        generate(byteCount: max(byteCount, 32)).codeVerifier
+    }
+
+    /// Encodes `data` as unpadded Base64URL per RFC 7636 Appendix A.
+    public static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// OAuth2 endpoint and client settings for one cloud storage provider.
+public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
+    /// Human-readable provider identifier surfaced in errors (e.g. `"GoogleDrive"`).
+    public var providerName: String
+    public var clientID: String
+    /// Optional client secret; public PKCE mobile clients leave this `nil`.
+    public var clientSecret: String?
+    public var authorizationEndpoint: URL
+    public var tokenEndpoint: URL
+    public var redirectURI: URL
+    public var scopes: [String]
+    /// Additional query parameters appended to the authorization URL (e.g. `access_type=offline`).
+    public var extraAuthorizationParameters: [String: String]
+
+    public init(
+        providerName: String,
+        clientID: String,
+        clientSecret: String? = nil,
+        authorizationEndpoint: URL,
+        tokenEndpoint: URL,
+        redirectURI: URL,
+        scopes: [String],
+        extraAuthorizationParameters: [String: String] = [:]
+    ) {
+        self.providerName = providerName
+        self.clientID = clientID
+        self.clientSecret = clientSecret
+        self.authorizationEndpoint = authorizationEndpoint
+        self.tokenEndpoint = tokenEndpoint
+        self.redirectURI = redirectURI
+        self.scopes = scopes
+        self.extraAuthorizationParameters = extraAuthorizationParameters
+    }
+
+    /// Standard Google Drive OAuth2 PKCE configuration.
+    public static func googleDrive(
+        clientID: String,
+        redirectURI: URL,
+        scopes: [String] = ["https://www.googleapis.com/auth/drive"]
+    ) -> OAuthProviderConfiguration {
+        guard let authURL = URL(string: "https://accounts.google.com/o/oauth2/v2/auth"),
+              let tokenURL = URL(string: "https://oauth2.googleapis.com/token") else {
+            preconditionFailure("Invalid static Google OAuth endpoints")
+        }
+        return OAuthProviderConfiguration(
+            providerName: "GoogleDrive",
+            clientID: clientID,
+            authorizationEndpoint: authURL,
+            tokenEndpoint: tokenURL,
+            redirectURI: redirectURI,
+            scopes: scopes,
+            extraAuthorizationParameters: [
+                "access_type": "offline",
+                "prompt": "consent",
+            ]
+        )
+    }
+
+    /// Standard Microsoft OneDrive (Graph API) OAuth2 PKCE configuration.
+    public static func oneDrive(
+        clientID: String,
+        redirectURI: URL,
+        tenant: String = "common",
+        scopes: [String] = ["Files.ReadWrite", "offline_access", "User.Read"]
+    ) -> OAuthProviderConfiguration {
+        let base = "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0"
+        guard let authURL = URL(string: "\(base)/authorize"),
+              let tokenURL = URL(string: "\(base)/token") else {
+            preconditionFailure("Invalid Microsoft OAuth tenant: \(tenant)")
+        }
+        return OAuthProviderConfiguration(
+            providerName: "OneDrive",
+            clientID: clientID,
+            authorizationEndpoint: authURL,
+            tokenEndpoint: tokenURL,
+            redirectURI: redirectURI,
+            scopes: scopes
+        )
+    }
+
+    /// Standard Dropbox OAuth2 PKCE configuration (offline access for refresh tokens).
+    public static func dropbox(
+        clientID: String,
+        redirectURI: URL,
+        scopes: [String] = [
+            "account_info.read",
+            "files.metadata.read",
+            "files.content.read",
+            "files.content.write",
+        ]
+    ) -> OAuthProviderConfiguration {
+        guard let authURL = URL(string: "https://www.dropbox.com/oauth2/authorize"),
+              let tokenURL = URL(string: "https://api.dropboxapi.com/oauth2/token") else {
+            preconditionFailure("Invalid static Dropbox OAuth endpoints")
+        }
+        return OAuthProviderConfiguration(
+            providerName: "Dropbox",
+            clientID: clientID,
+            authorizationEndpoint: authURL,
+            tokenEndpoint: tokenURL,
+            redirectURI: redirectURI,
+            scopes: scopes,
+            extraAuthorizationParameters: [
+                "token_access_type": "offline",
+            ]
+        )
+    }
+}
+
+/// OAuth2 bearer token payload returned by a token endpoint.
+public struct OAuthToken: Codable, Equatable, Hashable, Sendable {
+    public var accessToken: String
+    public var refreshToken: String?
+    public var tokenType: String
+    public var expiresAt: Date?
+    public var scope: String?
+
+    public init(
+        accessToken: String,
+        refreshToken: String? = nil,
+        tokenType: String = "Bearer",
+        expiresAt: Date? = nil,
+        scope: String? = nil
+    ) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.tokenType = tokenType
+        self.expiresAt = expiresAt
+        self.scope = scope
+    }
+
+    /// Returns `true` when `expiresAt` is set and falls within `leeway` seconds of `now`.
+    public func isExpired(at now: Date = Date(), leeway: TimeInterval = 60) -> Bool {
+        guard let expiresAt else { return false }
+        return now.addingTimeInterval(leeway) >= expiresAt
+    }
+}

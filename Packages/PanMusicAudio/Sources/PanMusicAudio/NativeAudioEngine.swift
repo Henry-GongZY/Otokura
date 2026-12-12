@@ -2,44 +2,120 @@ import AVFAudio
 import Foundation
 import PanMusicCore
 
-/// `AVAudioEngine`-based playback engine.
+/// `AVAudioEngine`-based playback engine with dual-deck pre-scheduling for
+/// gapless playback and configurable 1–10s crossfade transitions.
 ///
-/// Graph: `AVAudioPlayerNode -> AVAudioUnitTimePitch -> AVAudioUnitEQ(10
-/// parametric bands, 32 Hz ... 16 kHz) -> mainMixerNode`. Implements the
-/// `AudioEngineProtocol` contract with seek/rate/EQ validation, snapshot
-/// publishing and natural-finish detection.
-public actor NativeAudioEngine: AudioEngineProtocol {
-    private let engine = AVAudioEngine()
-    private let playerNode = AVAudioPlayerNode()
-    private let timePitch = AVAudioUnitTimePitch()
-    private let eqUnit = AVAudioUnitEQ(numberOfBands: EQPreset.bandCount)
+/// Graph: `(deckA, deckB) -> deckMixer -> AVAudioUnitTimePitch -> AVAudioUnitEQ(10 bands) -> mainMixerNode`.
+public actor NativeAudioEngine: GaplessCrossfadeEngineProtocol {
+    enum DeckSlot {
+        case primary
+        case secondary
 
-    private var file: AVAudioFile?
-    private var durationSecondsValue = 0.0
-    private var pausedPositionSeconds = 0.0
-    private var scheduledStartSeconds = 0.0
-    private var rateValue: Float = 1.0
-    private var isScheduled = false
-    private var scheduleGeneration = 0
-    private var snapshotStatus: PlaybackStatus = .idle
-    private var continuation: AsyncStream<PlaybackSnapshot>.Continuation?
-    private var tickerTask: Task<Void, Never>?
+        var toggled: DeckSlot {
+            self == .primary ? .secondary : .primary
+        }
+    }
 
-    public init() {
-        engine.attach(playerNode)
+    enum PlaybackSource {
+        case nativeFile(AVAudioFile)
+        case decodedStream(any ExtendedAudioDecoderSession)
+
+        var processingFormat: AVAudioFormat {
+            switch self {
+            case .nativeFile(let audioFile):
+                return audioFile.processingFormat
+            case .decodedStream(let session):
+                return session.processingFormat
+            }
+        }
+
+        var durationSeconds: Double {
+            switch self {
+            case .nativeFile(let audioFile):
+                let rate = audioFile.processingFormat.sampleRate
+                return rate > 0 ? Double(audioFile.length) / rate : 0
+            case .decodedStream(let session):
+                return session.info.durationSeconds
+            }
+        }
+    }
+
+    struct StagedNextTrack {
+        let url: URL
+        let source: PlaybackSource
+        let preScheduledToken: UUID?
+        let expectedActiveFrames: AVAudioFramePosition
+    }
+
+    let engine = AVAudioEngine()
+    let deckA = AVAudioPlayerNode()
+    let deckB = AVAudioPlayerNode()
+    let deckMixer = AVAudioMixerNode()
+    let timePitch = AVAudioUnitTimePitch()
+    let eqUnit = AVAudioUnitEQ(numberOfBands: EQPreset.bandCount)
+    let decoderRegistry: ExtendedAudioDecoderRegistry
+
+    var activeDeckSlot: DeckSlot = .primary
+    var connectedDeckFormats: [DeckSlot: AVAudioFormat] = [:]
+    var activeDeck: AVAudioPlayerNode { activeDeckSlot == .primary ? deckA : deckB }
+    var standbyDeck: AVAudioPlayerNode { activeDeckSlot == .primary ? deckB : deckA }
+
+    var source: PlaybackSource?
+    var currentURL: URL?
+    var durationSecondsValue = 0.0
+    var pausedPositionSeconds = 0.0
+    var scheduledStartSeconds = 0.0
+    var deckSampleOffsetFrames: AVAudioFramePosition = 0
+    var activeScheduledFrames: AVAudioFramePosition = 0
+
+    var rateValue: Float = 1.0
+    var outputVolume: Float = 1.0
+    var isScheduled = false
+    var scheduleGeneration = 0
+    var activeSegmentToken = UUID()
+    var standbySegmentToken: UUID?
+    var inFlightBuffers = 0
+    var streamReachedEOF = false
+    var snapshotStatus: PlaybackStatus = .idle
+
+    var transitionModeValue: AudioTransitionMode = .gapless
+    var crossfadeCurve: CrossfadeCurve = .equalPower
+    var stagedNext: StagedNextTrack?
+    var isCrossfading = false
+    var crossfadeElapsed = 0.0
+    var crossfadeTotalDuration = 0.0
+    var crossfadeTask: Task<Void, Never>?
+    var standbyInFlightBuffers = 0
+    var standbyStreamReachedEOF = false
+    var standbyGeneration = 0
+
+    var continuation: AsyncStream<PlaybackSnapshot>.Continuation?
+    var transitionContinuation: AsyncStream<AudioTransitionEvent>.Continuation?
+    var tickerTask: Task<Void, Never>?
+
+    /// Creates an engine backed by `decoderRegistry` for extended formats (defaults to `.shared`).
+    public init(decoderRegistry: ExtendedAudioDecoderRegistry = .shared) {
+        self.decoderRegistry = decoderRegistry
+        engine.attach(deckA)
+        engine.attach(deckB)
+        engine.attach(deckMixer)
         engine.attach(timePitch)
         engine.attach(eqUnit)
-        engine.connect(playerNode, to: timePitch, format: nil)
+        engine.connect(deckA, to: deckMixer, format: nil)
+        engine.connect(deckB, to: deckMixer, format: nil)
+        engine.connect(deckMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: eqUnit, format: nil)
         engine.connect(eqUnit, to: engine.mainMixerNode, format: nil)
+        deckA.volume = 1.0
+        deckB.volume = 0.0
         Self.configureBands(eqUnit)
     }
 
     deinit {
         tickerTask?.cancel()
+        crossfadeTask?.cancel()
     }
 
-    /// Configures the 10 parametric bands at the standard center frequencies.
     private static func configureBands(_ eqUnit: AVAudioUnitEQ) {
         for (index, band) in eqUnit.bands.enumerated() {
             guard index < EQPreset.standardFrequenciesHz.count else { continue }
@@ -50,41 +126,36 @@ public actor NativeAudioEngine: AudioEngineProtocol {
         }
     }
 
-    // MARK: - Loading
+    // MARK: - Loading & Transport
 
     public func load(url: URL) async throws {
         teardownPlayback()
-        do {
-            let audioFile = try AVAudioFile(forReading: url)
-            let sampleRate = audioFile.processingFormat.sampleRate
-            guard sampleRate > 0, audioFile.length > 0 else {
-                throw AudioEngineError.loadFailed(description: "Empty or invalid audio file")
-            }
-            file = audioFile
-            durationSecondsValue = Double(audioFile.length) / sampleRate
-        } catch let error as AudioEngineError {
-            throw error
-        } catch {
-            throw AudioEngineError.loadFailed(description: "\(error)")
+        let loadedSource = try openSource(for: url)
+        let format = loadedSource.processingFormat
+        let duration = loadedSource.durationSeconds
+        guard format.sampleRate > 0, duration > 0 else {
+            throw AudioEngineError.loadFailed(description: "Empty or invalid audio file")
         }
 
-        // Reconnect the graph in the file's native format, then schedule.
-        guard let audioFile = file else { return }
-        engine.connect(playerNode, to: timePitch, format: audioFile.processingFormat)
-        engine.connect(timePitch, to: eqUnit, format: audioFile.processingFormat)
-        engine.connect(eqUnit, to: engine.mainMixerNode, format: audioFile.processingFormat)
+        source = loadedSource
+        currentURL = url
+        durationSecondsValue = duration
+
+        connectDeckIfNeeded(activeDeckSlot, format: format)
+        activeDeck.volume = 1.0
+        standbyDeck.volume = 0.0
+        deckMixer.outputVolume = outputVolume
         engine.prepare()
         pausedPositionSeconds = 0
         scheduledStartSeconds = 0
-        scheduleSegment(fromSeconds: 0)
+        deckSampleOffsetFrames = 0
+        try schedulePlayback(fromSeconds: 0)
         snapshotStatus = .stopped
         yieldSnapshot()
     }
 
-    // MARK: - Transport
-
     public func play() async throws {
-        guard file != nil else { throw AudioEngineError.notLoaded }
+        guard source != nil else { throw AudioEngineError.notLoaded }
         do {
             if !engine.isRunning {
                 try engine.start()
@@ -95,17 +166,27 @@ public actor NativeAudioEngine: AudioEngineProtocol {
         if !isScheduled {
             pausedPositionSeconds = 0
             scheduledStartSeconds = 0
-            scheduleSegment(fromSeconds: 0)
+            deckSampleOffsetFrames = 0
+            try schedulePlayback(fromSeconds: 0)
         }
-        playerNode.play()
+        activeDeck.play()
+        if isCrossfading {
+            standbyDeck.play()
+            resumeCrossfadeTaskIfNeeded()
+        }
         snapshotStatus = .playing
         startTicker()
         yieldSnapshot()
     }
 
     public func pause() async {
-        guard file != nil else { return }
-        playerNode.pause()
+        guard source != nil else { return }
+        activeDeck.pause()
+        if isCrossfading {
+            standbyDeck.pause()
+            crossfadeTask?.cancel()
+            crossfadeTask = nil
+        }
         if snapshotStatus == .playing {
             pausedPositionSeconds = currentTimeSeconds
             snapshotStatus = .paused
@@ -115,66 +196,48 @@ public actor NativeAudioEngine: AudioEngineProtocol {
     }
 
     public func stop() async {
-        guard file != nil else { return }
-        playerNode.stop()
+        guard source != nil else { return }
+        cancelCrossfade(restoreActiveVolume: true)
+        activeDeck.stop()
+        standbyDeck.stop()
         tickerTask?.cancel()
+        scheduleGeneration += 1
+        standbyGeneration += 1
+        activeSegmentToken = UUID()
+        standbySegmentToken = nil
+        inFlightBuffers = 0
+        standbyInFlightBuffers = 0
+        streamReachedEOF = false
+        standbyStreamReachedEOF = false
         isScheduled = false
         pausedPositionSeconds = 0
         scheduledStartSeconds = 0
+        deckSampleOffsetFrames = 0
         snapshotStatus = .stopped
         yieldSnapshot()
     }
 
     public func seek(to seconds: Double) async throws {
-        guard file != nil else { throw AudioEngineError.notLoaded }
+        guard source != nil else { throw AudioEngineError.notLoaded }
         guard seconds >= 0, seconds <= durationSecondsValue else {
             throw AudioEngineError.seekOutOfRange(seconds: seconds, duration: durationSecondsValue)
         }
         let wasPlaying = snapshotStatus == .playing
-        scheduleSegment(fromSeconds: seconds)
+        cancelCrossfade(restoreActiveVolume: true)
+        try schedulePlayback(fromSeconds: seconds)
+        reapplyStagedPreScheduleIfNeeded()
         pausedPositionSeconds = seconds
         if wasPlaying {
             do {
                 if !engine.isRunning {
                     try engine.start()
                 }
-                playerNode.play()
+                activeDeck.play()
             } catch {
                 throw AudioEngineError.loadFailed(description: "Engine restart failed: \(error)")
             }
         }
         yieldSnapshot()
-    }
-
-    // MARK: - Parameters
-
-    public func setRate(_ rate: Float) async throws {
-        guard rate >= 0.5, rate <= 2.0 else { throw AudioEngineError.invalidRate(rate) }
-        rateValue = rate
-        timePitch.rate = rate
-        yieldSnapshot()
-    }
-
-    public func setVolume(_ volume: Float) async throws {
-        guard volume >= 0, volume <= 1 else { throw AudioEngineError.invalidVolume(volume) }
-        playerNode.volume = volume
-        yieldSnapshot()
-    }
-
-    public func setEQGain(bandIndex: Int, gainDecibels: Float) async throws {
-        guard bandIndex >= 0, bandIndex < EQPreset.bandCount else {
-            throw AudioEngineError.invalidBandIndex(index: bandIndex, bandCount: EQPreset.bandCount)
-        }
-        guard EQPreset.gainRange.contains(gainDecibels) else {
-            throw AudioEngineError.invalidGain(gain: gainDecibels, allowed: EQPreset.gainRange)
-        }
-        eqUnit.bands[bandIndex].gain = gainDecibels
-    }
-
-    public func applyEQPreset(_ preset: EQPreset) async throws {
-        for (index, gain) in preset.gains.enumerated() {
-            try await setEQGain(bandIndex: index, gainDecibels: gain)
-        }
     }
 
     // MARK: - Observation
@@ -191,14 +254,15 @@ public actor NativeAudioEngine: AudioEngineProtocol {
     }
 
     public var currentTimeSeconds: Double {
-        guard file != nil else { return 0 }
+        guard source != nil else { return 0 }
         if snapshotStatus == .playing,
-           let nodeTime = playerNode.lastRenderTime,
-           let playerTime = playerNode.playerTime(forNodeTime: nodeTime),
+           let nodeTime = activeDeck.lastRenderTime,
+           let playerTime = activeDeck.playerTime(forNodeTime: nodeTime),
            playerTime.sampleRate > 0 {
             let effectiveRate = Double(max(rateValue, 0.05))
+            let relativeSamples = max(0, playerTime.sampleTime - deckSampleOffsetFrames)
             let position = scheduledStartSeconds
-                + Double(playerTime.sampleTime) / (playerTime.sampleRate * effectiveRate)
+                + Double(relativeSamples) / (playerTime.sampleRate * effectiveRate)
             return min(max(position, 0), durationSecondsValue)
         }
         return pausedPositionSeconds
@@ -206,79 +270,5 @@ public actor NativeAudioEngine: AudioEngineProtocol {
 
     public var durationSeconds: Double {
         durationSecondsValue
-    }
-
-    // MARK: - Internals
-
-    private func makeSnapshot() -> PlaybackSnapshot {
-        PlaybackSnapshot(
-            status: snapshotStatus,
-            currentTimeSeconds: currentTimeSeconds,
-            durationSeconds: durationSecondsValue,
-            rate: rateValue,
-            volume: playerNode.volume)
-    }
-
-    private func teardownPlayback() {
-        playerNode.stop()
-        engine.stop()
-        tickerTask?.cancel()
-        file = nil
-        isScheduled = false
-        pausedPositionSeconds = 0
-        scheduledStartSeconds = 0
-    }
-
-    /// Schedules the remaining file content starting at `seconds`.
-    private func scheduleSegment(fromSeconds seconds: Double) {
-        guard let audioFile = file else { return }
-        let sampleRate = audioFile.processingFormat.sampleRate
-        let totalFrames = AVAudioFramePosition(audioFile.length)
-        let startFrame = min(max(AVAudioFramePosition(seconds * sampleRate), 0), totalFrames)
-        let frameCount = totalFrames - startFrame
-        scheduleGeneration += 1
-        isScheduled = frameCount > 0
-        scheduledStartSeconds = seconds
-        guard frameCount > 0 else { return }
-
-        let generation = scheduleGeneration
-        playerNode.scheduleSegment(
-            audioFile,
-            startingFrame: startFrame,
-            frameCount: AVAudioFrameCount(frameCount),
-            at: nil,
-            completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                Task { await self?.playbackFinishedIfCurrent(generation: generation) }
-            }
-        playerNode.prepare(withFrameCount: AVAudioFrameCount(frameCount))
-    }
-
-    private func playbackFinishedIfCurrent(generation: Int) {
-        guard generation == scheduleGeneration, snapshotStatus == .playing else { return }
-        tickerTask?.cancel()
-        isScheduled = false
-        pausedPositionSeconds = durationSecondsValue
-        snapshotStatus = .finished
-        yieldSnapshot()
-    }
-
-    private func startTicker() {
-        tickerTask?.cancel()
-        tickerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard let self else { break }
-                await self.emitProgressTick()
-            }
-        }
-    }
-
-    private func emitProgressTick() {
-        guard snapshotStatus == .playing else { return }
-        yieldSnapshot()
-    }
-
-    private func yieldSnapshot() {
-        continuation?.yield(makeSnapshot())
     }
 }

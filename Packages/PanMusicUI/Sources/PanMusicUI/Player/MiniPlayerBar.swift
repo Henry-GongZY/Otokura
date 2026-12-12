@@ -62,7 +62,14 @@ public struct MiniPlayerBar: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpenNowPlaying)
         }
-        .background(PanMusicTheme.surfaceElevated)
+        .background(PanMusicTheme.surfaceElevated, ignoresSafeAreaEdges: [])
+        .clipShape(RoundedRectangle(cornerRadius: PanMusicTheme.cornerMedium, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: PanMusicTheme.cornerMedium, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
     }
 
     private var artworkPlaceholder: some View {

@@ -93,9 +93,20 @@ extension LibraryDatabase {
         }
     }
 
-    /// Tracks of a playlist in stored order.
+    /// Tracks of a playlist: evaluates `smartRuleJSON` for smart playlists,
+    /// or returns manual playlist tracks in stored order.
     public func fetchPlaylistTracks(playlistID: UUID) async throws -> [Track] {
-        try await queue.read { database in
+        let playlist = try await queue.read { database in
+            try PlaylistRecord
+                .filter(Column("id") == playlistID.uuidString)
+                .fetchOne(database)?
+                .model
+        }
+        if let playlist, playlist.isSmart, let ruleJSON = playlist.smartRuleJSON {
+            let rule = try SmartPlaylistRule.decode(from: ruleJSON)
+            return try await fetchSmartPlaylistTracks(rule: rule)
+        }
+        return try await queue.read { database in
             try SQLRequest<TrackRecord>(
                 sql: """
                 SELECT tracks.* FROM playlist_tracks

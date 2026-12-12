@@ -18,6 +18,25 @@ enum LibraryMigrations {
             try createTracksFullTextIndex(database)
         }
 
+        migrator.registerMigration("002-performance-indexes") { database in
+            try database.execute(sql: """
+                CREATE INDEX IF NOT EXISTS idx_tracks_title_id
+                ON tracks(title COLLATE NOCASE, id)
+                """)
+            try database.create(
+                index: "idx_tracks_favorite_title",
+                on: "tracks",
+                columns: ["isFavorite", "title", "id"],
+                ifNotExists: true
+            )
+            try database.create(
+                index: "idx_tracks_album_artist",
+                on: "tracks",
+                columns: ["album", "artist"],
+                ifNotExists: true
+            )
+        }
+
         return migrator
     }
 

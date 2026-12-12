@@ -16,6 +16,8 @@ public final class PlaybackCoordinator {
     public var trackURLResolver: @Sendable (Track) async -> URL?
     /// Loads artwork for the Now Playing surface (injected by the app layer).
     public var artworkLoader: (@Sendable (Track) async -> ArtworkImage?)?
+    /// Automatic resume policy for audiobooks, podcasts, and long-form audio.
+    public var resumePolicy: ResumePositionPolicy = .default
 
     var nowPlayingBridge: NowPlayingBridge?
     let engine: any AudioEngineProtocol
@@ -30,12 +32,16 @@ public final class PlaybackCoordinator {
     internal(set) var repeatModeValue = RepeatMode.off
     internal(set) var shuffled = false
     internal(set) var sleepTimerEnd: Date?
+    var transitionModeValue: AudioTransitionMode = .gapless
 
-    private var observationTask: Task<Void, Never>?
-    private var observationReady = false
+    nonisolated(unsafe) private var observationTask: Task<Void, Never>?
+    nonisolated(unsafe) var transitionObservationTask: Task<Void, Never>?
+    private var snapshotObservationReady = false
+    private var transitionObservationReady = false
     private var observationWaiters: [CheckedContinuation<Void, Never>] = []
-    var sleepTask: Task<Void, Never>?
+    nonisolated(unsafe) var sleepTask: Task<Void, Never>?
     var resumeAfterInterruptionPending = false
+    var lastResumeCheckpointSeconds: Double = 0
 
     /// Creates a coordinator bound to `engine`; history is recorded via
     /// `repository`.
@@ -62,6 +68,13 @@ public final class PlaybackCoordinator {
                 await self.processSnapshot(snapshot)
             }
         }
+        startTransitionObservationIfSupported()
+    }
+
+    deinit {
+        observationTask?.cancel()
+        transitionObservationTask?.cancel()
+        sleepTask?.cancel()
     }
 
     // MARK: - Published state accessors
@@ -80,6 +93,8 @@ public final class PlaybackCoordinator {
     public var isShuffled: Bool { shuffled }
     /// End date of the armed sleep timer, if any.
     public var sleepTimerEndDate: Date? { sleepTimerEnd }
+    /// Current track-to-track transition mode (gapless / crossfade / off).
+    public var transitionMode: AudioTransitionMode { transitionModeValue }
     /// The currently playing (or loaded) track.
     public var currentTrack: Track? {
         guard let currentIndexValue, queueItems.indices.contains(currentIndexValue) else { return nil }
@@ -89,7 +104,7 @@ public final class PlaybackCoordinator {
     /// Suspend/resume helper guaranteeing the observation loop is subscribed
     /// before synthetic engine events are emitted (used by tests).
     public func waitForObservationStart() async {
-        if observationReady { return }
+        if snapshotObservationReady && transitionObservationReady { return }
         await withCheckedContinuation { continuation in
             observationWaiters.append(continuation)
         }
@@ -99,7 +114,17 @@ public final class PlaybackCoordinator {
 
     /// Marks the observation loop as subscribed and releases waiters.
     func markObservationReady() {
-        observationReady = true
+        snapshotObservationReady = true
+        releaseObservationWaitersIfReady()
+    }
+
+    func markTransitionObservationReady() {
+        transitionObservationReady = true
+        releaseObservationWaitersIfReady()
+    }
+
+    private func releaseObservationWaitersIfReady() {
+        guard snapshotObservationReady && transitionObservationReady else { return }
         let waiters = observationWaiters
         observationWaiters.removeAll()
         for waiter in waiters {
@@ -111,6 +136,7 @@ public final class PlaybackCoordinator {
     func processSnapshot(_ snapshot: PlaybackSnapshot) {
         snapshotValue = snapshot
         nowPlayingBridge?.updateProgress(snapshot)
+        maybeCheckpointResumePosition(for: snapshot)
         if snapshot.status == .finished {
             Task { await handleFinished() }
         }
@@ -118,6 +144,7 @@ public final class PlaybackCoordinator {
 
     /// Auto-advance behavior when the engine reports a natural finish.
     func handleFinished() async {
+        await clearResumePositionOnFinish()
         switch repeatModeValue {
         case .one:
             await replayCurrentTrack()

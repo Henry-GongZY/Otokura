@@ -41,6 +41,27 @@ extension LibraryDatabase {
         }
     }
 
+    /// Fetches a bounded slice of tracks ordered by title for smooth large-library scrolling.
+    public func fetchTracksPage(offset: Int, limit: Int) async throws -> [Track] {
+        let safeOffset = max(0, offset)
+        let safeLimit = max(0, limit)
+        guard safeLimit > 0 else { return [] }
+        return try await queue.read { database in
+            try TrackRecord
+                .order(Column("title").collating(.nocase), Column("id"))
+                .limit(safeLimit, offset: safeOffset)
+                .fetchAll(database)
+                .map { $0.model }
+        }
+    }
+
+    /// Returns total track count in O(1) / index-only scan.
+    public func fetchTrackCount() async throws -> Int {
+        try await queue.read { database in
+            try TrackRecord.fetchCount(database)
+        }
+    }
+
     /// Deletes a track; playlist memberships and play history cascade.
     @discardableResult
     public func deleteTrack(id: UUID) async throws -> Bool {

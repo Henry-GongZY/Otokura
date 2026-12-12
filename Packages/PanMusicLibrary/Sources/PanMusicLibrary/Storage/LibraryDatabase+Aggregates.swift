@@ -34,14 +34,8 @@ extension LibraryDatabase {
                   COUNT(*) AS trackCount,
                   COALESCE(SUM(durationSeconds), 0) AS totalDuration,
                   MAX(year) AS year,
-                  (SELECT genre FROM tracks g
-                   WHERE g.album = tracks.album
-                     AND COALESCE(g.artist, '') = COALESCE(tracks.artist, '')
-                     AND g.genre IS NOT NULL LIMIT 1) AS genre,
-                  (SELECT artworkHash FROM tracks h
-                   WHERE h.album = tracks.album
-                     AND COALESCE(h.artist, '') = COALESCE(tracks.artist, '')
-                     AND h.artworkHash IS NOT NULL LIMIT 1) AS artworkHash
+                  MAX(genre) AS genre,
+                  MAX(artworkHash) AS artworkHash
                 FROM tracks
                 WHERE album IS NOT NULL AND artist IS NOT NULL
                 GROUP BY album, artist
