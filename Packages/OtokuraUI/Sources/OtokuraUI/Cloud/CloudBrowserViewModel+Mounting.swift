@@ -18,18 +18,61 @@ extension CloudBrowserViewModel {
 
     // MARK: - OAuth (Google Drive / OneDrive / Dropbox)
 
-    /// Prepares OAuth setup form defaults and previously saved client identifier.
+    /// Returns `true` when this app build ships a built-in OAuth Client ID for `providerType`.
+    public func hasBuiltInOAuth(for providerType: CloudProviderType) -> Bool {
+        oauthConfig.credential(for: providerType) != nil
+    }
+
+    /// Prepares OAuth setup form defaults using built-in config or previously saved custom Client ID.
     public func prepareOAuthForm(for providerType: CloudProviderType) {
         statusMessage = nil
         oauthDisplayName = providerType.displayTitle
-        oauthClientID = userDefaults.string(forKey: Self.oauthClientDefaultsKey(for: providerType)) ?? ""
-        oauthTenant = "common"
-        oauthRedirectURI = CloudProviderFactory.defaultOAuthRedirectString
+        let savedID = userDefaults.string(forKey: Self.oauthClientDefaultsKey(for: providerType))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let builtIn = oauthConfig.credential(for: providerType) {
+            oauthClientID = savedID.isEmpty ? builtIn.clientID : savedID
+            oauthTenant = builtIn.tenant
+            oauthRedirectURI = builtIn.redirectURI
+        } else {
+            oauthClientID = savedID
+            oauthTenant = "common"
+            oauthRedirectURI = CloudProviderFactory.defaultOAuthRedirectString
+        }
+        syncGoogleRedirectURI(for: providerType)
+    }
+
+    /// Auto-derives Google's required iOS reversed client ID redirect URI when a Google Client ID is entered.
+    public func syncGoogleRedirectURI(for providerType: CloudProviderType) {
+        guard providerType == .googleDrive,
+              let derived = OAuthProviderConfiguration.googleDefaultRedirectURI(forClientID: oauthClientID) else {
+            return
+        }
+        let current = oauthRedirectURI.trimmingCharacters(in: .whitespacesAndNewlines)
+        if current.isEmpty
+            || current == CloudProviderFactory.defaultOAuthRedirectString
+            || current.hasPrefix("com.googleusercontent.apps.") {
+            oauthRedirectURI = derived.absoluteString
+        }
+    }
+
+    /// One-tap OAuth sign-in using built-in credentials without showing manual Client ID fields.
+    @discardableResult
+    public func quickConnectOAuth(_ providerType: CloudProviderType) async -> Bool {
+        guard let builtIn = oauthConfig.credential(for: providerType) else {
+            statusMessage = "未配置内置 Client ID，请先展开高级设置填写或配置 Config/OAuth.xcconfig.local"
+            return false
+        }
+        oauthDisplayName = providerType.displayTitle
+        oauthClientID = builtIn.clientID
+        oauthTenant = builtIn.tenant
+        oauthRedirectURI = builtIn.redirectURI
+        return await addOAuthAccount(providerType)
     }
 
     /// Executes OAuth2 PKCE login, verifies connectivity, and persists the cloud mount.
     @discardableResult
     public func addOAuthAccount(_ providerType: CloudProviderType) async -> Bool {
+        syncGoogleRedirectURI(for: providerType)
         guard let account = validatedOAuthAccount(for: providerType),
               let redirectURL = validatedRedirectURL() else {
             return false
@@ -40,7 +83,9 @@ extension CloudBrowserViewModel {
         let request = OAuthMountRequest(account: account, redirectURI: redirectURL, tenant: oauthTenant)
         do {
             let provider = try await oauthConnector.connect(request: request, keychain: keychain)
-            userDefaults.set(clientID, forKey: Self.oauthClientDefaultsKey(for: providerType))
+            if oauthConfig.credential(for: providerType)?.clientID != clientID {
+                userDefaults.set(clientID, forKey: Self.oauthClientDefaultsKey(for: providerType))
+            }
             try? await appModel.repository.upsert(cloudAccount: account)
             appModel.mount(provider: provider)
             setSelectedAccount(account)

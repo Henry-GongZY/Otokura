@@ -85,11 +85,11 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
         self.extraAuthorizationParameters = extraAuthorizationParameters
     }
 
-    /// Standard Google Drive OAuth2 PKCE configuration.
+    /// Standard Google Drive OAuth2 PKCE configuration (read-only scope by default for safer review).
     public static func googleDrive(
         clientID: String,
         redirectURI: URL,
-        scopes: [String] = ["https://www.googleapis.com/auth/drive"]
+        scopes: [String] = ["https://www.googleapis.com/auth/drive.readonly"]
     ) -> OAuthProviderConfiguration {
         guard let authURL = URL(string: "https://accounts.google.com/o/oauth2/v2/auth"),
               let tokenURL = URL(string: "https://oauth2.googleapis.com/token") else {
@@ -109,12 +109,28 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
         )
     }
 
+    /// Derives the Google iOS reversed client ID scheme from a standard `.apps.googleusercontent.com` ID.
+    public static func googleReversedClientScheme(from clientID: String) -> String? {
+        let trimmed = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffix = ".apps.googleusercontent.com"
+        guard trimmed.lowercased().hasSuffix(suffix) else { return nil }
+        let prefix = String(trimmed.dropLast(suffix.count))
+        guard !prefix.isEmpty else { return nil }
+        return "com.googleusercontent.apps.\(prefix)"
+    }
+
+    /// Builds Google's standard iOS redirect URI (`com.googleusercontent.apps.<id>:/oauth2redirect`).
+    public static func googleDefaultRedirectURI(forClientID clientID: String) -> URL? {
+        guard let scheme = googleReversedClientScheme(from: clientID) else { return nil }
+        return URL(string: "\(scheme):/oauth2redirect")
+    }
+
     /// Standard Microsoft OneDrive (Graph API) OAuth2 PKCE configuration.
     public static func oneDrive(
         clientID: String,
         redirectURI: URL,
         tenant: String = "common",
-        scopes: [String] = ["Files.ReadWrite", "offline_access", "User.Read"]
+        scopes: [String] = ["Files.Read", "offline_access", "User.Read"]
     ) -> OAuthProviderConfiguration {
         let base = "https://login.microsoftonline.com/\(tenant)/oauth2/v2.0"
         guard let authURL = URL(string: "\(base)/authorize"),
@@ -139,7 +155,6 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
             "account_info.read",
             "files.metadata.read",
             "files.content.read",
-            "files.content.write",
         ]
     ) -> OAuthProviderConfiguration {
         guard let authURL = URL(string: "https://www.dropbox.com/oauth2/authorize"),

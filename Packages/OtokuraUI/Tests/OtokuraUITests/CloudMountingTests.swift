@@ -242,4 +242,44 @@ final class CloudMountingTests: XCTestCase {
         XCTAssertEqual(viewModel.accounts.count, 2)
         XCTAssertNil(appModel.mountedProviders[googleAccount.id])
     }
+
+    func testBuiltInOAuthConfigParsesPlistAndSupportsQuickConnect() async throws {
+        let info: [String: Any] = [
+            "OtokuraOAuthConfig": [
+                "GoogleDriveClientID": "999-xyz.apps.googleusercontent.com",
+                "GoogleReversedClientID": "com.googleusercontent.apps.unconfigured",
+                "OneDriveClientID": "ms-client-id",
+                "OneDriveTenant": "consumers",
+                "DropboxClientID": "$(OTOKURA_DROPBOX_CLIENT_ID)",
+            ],
+        ]
+        let config = OAuthBuiltInConfig.fromInfoDictionary(info)
+        XCTAssertEqual(config.googleDrive?.redirectURI, "com.googleusercontent.apps.999-xyz:/oauth2redirect")
+        XCTAssertEqual(config.oneDrive?.clientID, "ms-client-id")
+        XCTAssertEqual(config.oneDrive?.tenant, "consumers")
+        XCTAssertNil(config.dropbox)
+
+        let appModel = try AppModelFactory.makeInMemory()
+        let connector = StubOAuthConnector(rootURL: oauthRoot)
+        let viewModel = CloudBrowserViewModel(
+            appModel: appModel,
+            keychain: KeychainStore(storage: InMemoryKeychainStorage()),
+            oauthConnector: connector,
+            bookmarkStore: DirectoryBookmarkStore(fileURL: tempDir.appendingPathComponent("bookmarks.json")),
+            userDefaults: defaults,
+            oauthConfig: config)
+
+        XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .googleDrive))
+        XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .oneDrive))
+        XCTAssertFalse(viewModel.hasBuiltInOAuth(for: .dropbox))
+
+        let connected = await viewModel.quickConnectOAuth(.googleDrive)
+        XCTAssertTrue(connected)
+        XCTAssertEqual(
+            connector.lastRequest?.redirectURI.absoluteString,
+            "com.googleusercontent.apps.999-xyz:/oauth2redirect")
+
+        let dropboxConnected = await viewModel.quickConnectOAuth(.dropbox)
+        XCTAssertFalse(dropboxConnected)
+    }
 }

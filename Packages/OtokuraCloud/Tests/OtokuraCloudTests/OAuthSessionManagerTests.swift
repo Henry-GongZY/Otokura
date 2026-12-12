@@ -209,4 +209,31 @@ final class OAuthSessionManagerTests: XCTestCase {
         XCTAssertNil(try keychain.read(accountID: accountID, field: .accessToken))
         XCTAssertNil(try keychain.read(accountID: accountID, field: .refreshToken))
     }
+
+    func testGoogleReversedSchemeDerivationAndReadOnlyDefaultScopes() throws {
+        let clientID = "1234567890-abcdef.apps.googleusercontent.com"
+        XCTAssertEqual(
+            OAuthProviderConfiguration.googleReversedClientScheme(from: clientID),
+            "com.googleusercontent.apps.1234567890-abcdef"
+        )
+        XCTAssertEqual(
+            OAuthProviderConfiguration.googleDefaultRedirectURI(forClientID: clientID)?.absoluteString,
+            "com.googleusercontent.apps.1234567890-abcdef:/oauth2redirect"
+        )
+        XCTAssertNil(OAuthProviderConfiguration.googleReversedClientScheme(from: "custom-non-google-id"))
+
+        let redirect = try XCTUnwrap(redirectURI)
+        XCTAssertEqual(
+            OAuthProviderConfiguration.googleDrive(clientID: clientID, redirectURI: redirect).scopes,
+            ["https://www.googleapis.com/auth/drive.readonly"]
+        )
+        XCTAssertEqual(
+            OAuthProviderConfiguration.oneDrive(clientID: "od", redirectURI: redirect).scopes,
+            ["Files.Read", "offline_access", "User.Read"]
+        )
+        XCTAssertEqual(
+            OAuthProviderConfiguration.dropbox(clientID: "db", redirectURI: redirect).scopes,
+            ["account_info.read", "files.metadata.read", "files.content.read"]
+        )
+    }
 }

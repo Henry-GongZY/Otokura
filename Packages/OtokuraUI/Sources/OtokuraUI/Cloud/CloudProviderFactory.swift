@@ -266,9 +266,10 @@ public enum CloudProviderFactory {
         case .smb:
             return try? smbBuilder.restoreProvider(account: account, keychain: keychain)
         case .googleDrive, .oneDrive, .dropbox:
+            let redirectURL = resolvedRedirectURL(for: account)
             return oauthConnector.restore(
                 account: account,
-                redirectURI: defaultOAuthRedirectURL,
+                redirectURI: redirectURL,
                 keychain: keychain)
         case .localFiles:
             let helper = LocalFilesProvider(account: account, baseURL: account.serverURL, bookmarkStore: bookmarkStore)
@@ -276,5 +277,14 @@ public enum CloudProviderFactory {
             let rootURL = bookmarked ?? account.serverURL
             return LocalFilesProvider(account: account, baseURL: rootURL, bookmarkStore: bookmarkStore)
         }
+    }
+
+    private static func resolvedRedirectURL(for account: CloudAccount) -> URL {
+        if account.providerType == .googleDrive,
+           let clientID = account.clientID,
+           let googleURL = OAuthProviderConfiguration.googleDefaultRedirectURI(forClientID: clientID) {
+            return googleURL
+        }
+        return defaultOAuthRedirectURL
     }
 }

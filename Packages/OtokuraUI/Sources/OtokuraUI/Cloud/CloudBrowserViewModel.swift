@@ -17,6 +17,7 @@ public final class CloudBrowserViewModel {
     let smbBuilder: any SMBProviderBuilding
     let bookmarkStore: DirectoryBookmarkStore
     let userDefaults: UserDefaults
+    let oauthConfig: OAuthBuiltInConfig
 
     public private(set) var accounts: [CloudAccount] = []
     public private(set) var selectedAccount: CloudAccount?
@@ -65,7 +66,8 @@ public final class CloudBrowserViewModel {
         oauthConnector: any CloudOAuthConnecting = DefaultCloudOAuthConnector(),
         smbBuilder: any SMBProviderBuilding = DefaultSMBProviderBuilder(),
         bookmarkStore: DirectoryBookmarkStore = CloudProviderFactory.defaultBookmarkStore(),
-        userDefaults: UserDefaults = .standard
+        userDefaults: UserDefaults = .standard,
+        oauthConfig: OAuthBuiltInConfig = .fromBundle()
     ) {
         self.appModel = appModel
         self.keychain = keychain
@@ -74,13 +76,14 @@ public final class CloudBrowserViewModel {
         self.smbBuilder = smbBuilder
         self.bookmarkStore = bookmarkStore
         self.userDefaults = userDefaults
+        self.oauthConfig = oauthConfig
 
         let downloadManager = appModel.downloadManager
         progressConsumer = Task { [weak self] in
             let stream = await downloadManager.progressStream()
             for await task in stream {
                 guard let self else { break }
-                await self.applyDownloadUpdate(task)
+                self.applyDownloadUpdate(task)
             }
         }
     }

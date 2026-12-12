@@ -13,9 +13,7 @@ struct AddCloudSourceSheet: View {
             List {
                 Section("云盘服务") {
                     ForEach(CloudMountKind.cloudDrives) { kind in
-                        NavigationLink(value: kind) {
-                            sourceRow(kind)
-                        }
+                        cloudDriveRow(kind)
                     }
                 }
                 Section("局域网与本地存储") {
@@ -23,6 +21,13 @@ struct AddCloudSourceSheet: View {
                         NavigationLink(value: kind) {
                             sourceRow(kind)
                         }
+                    }
+                }
+                if let status = viewModel.statusMessage {
+                    Section {
+                        Text(status)
+                            .font(OtokuraTheme.captionFont)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -34,6 +39,43 @@ struct AddCloudSourceSheet: View {
             }
             .navigationDestination(for: CloudMountKind.self) { kind in
                 destinationView(for: kind)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cloudDriveRow(_ kind: CloudMountKind) -> some View {
+        if viewModel.hasBuiltInOAuth(for: kind.providerType) {
+            HStack(spacing: 12) {
+                Button {
+                    Task {
+                        if await viewModel.quickConnectOAuth(kind.providerType) {
+                            dismiss()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 12) {
+                        sourceRow(kind)
+                        Spacer()
+                        Text("一键登录")
+                            .font(OtokuraTheme.captionFont)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(OtokuraTheme.accent.opacity(0.18)))
+                            .foregroundStyle(OtokuraTheme.accent)
+                    }
+                }
+                .disabled(viewModel.isConnecting)
+
+                NavigationLink(value: kind) {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundStyle(.secondary)
+                }
+                .fixedSize()
+            }
+        } else {
+            NavigationLink(value: kind) {
+                sourceRow(kind)
             }
         }
     }
@@ -74,25 +116,36 @@ private struct OAuthSetupForm: View {
     @Bindable var viewModel: CloudBrowserViewModel
     let kind: CloudMountKind
     let onConnected: () -> Void
+    @State private var showsAdvanced = false
+
+    private var hasBuiltIn: Bool {
+        viewModel.hasBuiltInOAuth(for: kind.providerType)
+    }
 
     var body: some View {
         Form {
             Section("账号信息") {
                 TextField("显示名称", text: $viewModel.oauthDisplayName)
-                TextField("OAuth Client ID", text: $viewModel.oauthClientID)
-                    .autocorrectionDisabled()
-                if kind == .oneDrive {
-                    TextField("Tenant（默认 common）", text: $viewModel.oauthTenant)
-                        .autocorrectionDisabled()
+                statusBadgeRow
+            }
+            Section {
+                Button {
+                    Task {
+                        if await viewModel.addOAuthAccount(kind.providerType) {
+                            onConnected()
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Spacer()
+                        Text(viewModel.isConnecting ? "正在跳转授权..." : "前往网页登录并挂载")
+                            .fontWeight(.semibold)
+                        Spacer()
+                    }
                 }
+                .disabled(viewModel.isConnecting)
             }
-            Section("回调配置") {
-                TextField("Redirect URI", text: $viewModel.oauthRedirectURI)
-                    .autocorrectionDisabled()
-                Text("将通过系统浏览器完成 PKCE 授权，令牌仅保存在系统钥匙串中。")
-                    .font(OtokuraTheme.captionFont)
-                    .foregroundStyle(.secondary)
-            }
+            advancedSection
             if let status = viewModel.statusMessage {
                 Section {
                     Text(status)
@@ -104,19 +157,48 @@ private struct OAuthSetupForm: View {
         .navigationTitle("挂载 \(kind.displayName)")
         .onAppear {
             viewModel.prepareOAuthForm(for: kind.providerType)
+            showsAdvanced = viewModel.oauthClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(viewModel.isConnecting ? "授权中..." : "授权并连接") {
-                    Task {
-                        if await viewModel.addOAuthAccount(kind.providerType) {
-                            onConnected()
-                        }
-                    }
+        .onChange(of: viewModel.oauthClientID) { _, _ in
+            viewModel.syncGoogleRedirectURI(for: kind.providerType)
+        }
+    }
+
+    private var statusBadgeRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: hasBuiltIn ? "checkmark.seal.fill" : "info.circle")
+                .foregroundStyle(hasBuiltIn ? OtokuraTheme.accent : .secondary)
+            Text(hasBuiltIn
+                 ? "已加载内置 OAuth 配置，可直接跳转网页登录。"
+                 : "当前构建未内置 Client ID；可在本地 Config/OAuth.xcconfig.local 配置一次，或在下方临时填写。")
+                .font(OtokuraTheme.captionFont)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var advancedSection: some View {
+        Section {
+            DisclosureGroup("高级设置（自定义 OAuth 应用）", isExpanded: $showsAdvanced) {
+                TextField("OAuth Client ID", text: $viewModel.oauthClientID)
+                    .autocorrectionDisabled()
+                if kind == .oneDrive {
+                    TextField("Tenant（默认 common）", text: $viewModel.oauthTenant)
+                        .autocorrectionDisabled()
                 }
-                .disabled(viewModel.isConnecting)
+                TextField("Redirect URI", text: $viewModel.oauthRedirectURI)
+                    .autocorrectionDisabled()
+                Text(redirectHintText)
+                    .font(OtokuraTheme.captionFont)
+                    .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var redirectHintText: String {
+        if kind == .googleDrive {
+            return "Google iOS 应用需使用反向 Client ID 回调（粘贴 Client ID 后自动生成），令牌仅保存在系统钥匙串。"
+        }
+        return "默认回调地址为 \(CloudProviderFactory.defaultOAuthRedirectString)，令牌仅保存在系统钥匙串中。"
     }
 }
 
@@ -283,59 +365,6 @@ private struct LocalFolderSetupForm: View {
                     }
                 }
             }
-        }
-    }
-}
-
-struct DownloadQueueSheet: View {
-    @Bindable var viewModel: CloudBrowserViewModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if viewModel.downloadTasks.isEmpty {
-                    ContentUnavailableView(
-                        "暂无下载任务",
-                        systemImage: "arrow.down.circle",
-                        description: Text("在云盘目录点击歌曲或批量选择即可离线下载"))
-                } else {
-                    List {
-                        ForEach(viewModel.downloadTasks) { task in
-                            taskRow(task)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("下载队列")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-            .task {
-                await viewModel.reloadDownloadTasks()
-            }
-        }
-    }
-
-    private func taskRow(_ task: DownloadTask) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(task.fileName)
-                    .font(OtokuraTheme.bodyFont)
-                    .lineLimit(1)
-                Spacer()
-                Text(task.state.rawValue)
-                    .font(OtokuraTheme.captionFont)
-                    .foregroundStyle(.secondary)
-                Button(role: .destructive) {
-                    Task { await viewModel.removeDownloadTask(task) }
-                } label: {
-                    Image(systemName: "trash")
-                }
-            }
-            ProgressView(value: task.progress)
         }
     }
 }
