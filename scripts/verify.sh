@@ -21,11 +21,11 @@ fi
 
 echo "==> [2/4] Running Swift Package tests..."
 PACKAGES=(
-  "Packages/PanMusicCore"
-  "Packages/PanMusicLibrary"
-  "Packages/PanMusicCloud"
-  "Packages/PanMusicAudio"
-  "Packages/PanMusicUI"
+  "Packages/OtokuraCore"
+  "Packages/OtokuraLibrary"
+  "Packages/OtokuraCloud"
+  "Packages/OtokuraAudio"
+  "Packages/OtokuraUI"
 )
 
 for pkg in "${PACKAGES[@]}"; do
@@ -41,11 +41,11 @@ else
   exit 0
 fi
 
-echo "==> [4/4] Building PanMusic iOS Simulator target..."
+echo "==> [4/4] Building Otokura iOS Simulator target..."
 if xcodebuild -version >/dev/null 2>&1; then
   xcodebuild \
-    -project PanMusic.xcodeproj \
-    -scheme PanMusic \
+    -project Otokura.xcodeproj \
+    -scheme Otokura \
     -destination 'generic/platform=iOS Simulator' \
     build
 else

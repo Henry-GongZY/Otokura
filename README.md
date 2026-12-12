@@ -1,4 +1,4 @@
-# PanMusic
+# Otokura（音藏）
 
 > [!CAUTION]
 > **早期开发声明 / Work-in-Progress Disclaimer**
@@ -11,13 +11,13 @@
 
 ## 项目简介
 
-**PanMusic** 是一个面向 iOS 17+ 的多协议云盘与本地音乐播放器，采用模块化 Swift Package 架构（Swift 6 / SwiftUI / GRDB + FTS5 / `AVAudioEngine`）：
+**Otokura（音藏）** 是一个面向 iOS 17+ 的多协议云盘与本地音声/音乐播放器，主打日本同人音声与同人音乐收藏体验，同时完整支持主流无损音乐场景，采用模块化 Swift Package 架构（Swift 6 / SwiftUI / GRDB + FTS5 / `AVAudioEngine`）：
 
-- `Packages/PanMusicCore`：纯 Swift 领域模型与核心协议契约
-- `Packages/PanMusicLibrary`：GRDB SQLite 曲库、FTS5 全文检索、封面磁盘缓存与智能歌单
-- `Packages/PanMusicCloud`：WebDAV、SMB v2/v3（`AMSMB2` + Bonjour）、Google Drive / OneDrive / Dropbox OAuth2 PKCE、本地目录书签与 Wi-Fi 无线传歌
-- `Packages/PanMusicAudio`：本地 HTTP Range 流式代理（`NWListener`）、分片缓存、`AVAudioEngine` + 10 段 EQ / 变速 / 无缝播放 / 交叉淡入淡出、锁屏与 AirPlay 控制
-- `Packages/PanMusicUI`：SwiftUI 四标签页界面与 `@Observable` ViewModels
+- `Packages/OtokuraCore`：纯 Swift 领域模型与核心协议契约
+- `Packages/OtokuraLibrary`：GRDB SQLite 曲库、FTS5 全文检索、封面磁盘缓存与智能歌单
+- `Packages/OtokuraCloud`：WebDAV、SMB v2/v3（`AMSMB2` + Bonjour）、Google Drive / OneDrive / Dropbox OAuth2 PKCE、本地目录书签与 Wi-Fi 无线传歌
+- `Packages/OtokuraAudio`：本地 HTTP Range 流式代理（`NWListener`）、分片缓存、`AVAudioEngine` + 10 段 EQ / 变速 / 无缝播放 / 交叉淡入淡出、锁屏与 AirPlay 控制
+- `Packages/OtokuraUI`：SwiftUI 四标签页界面与 `@Observable` ViewModels
 - `App` & `Widgets`：iOS 主工程入口、Siri AppIntents 与 WidgetKit 桌面小组件
 
 ## 本地构建与验证

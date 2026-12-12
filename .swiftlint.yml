@@ -5,7 +5,7 @@ included:
 excluded:
   - "**/DerivedData"
   - "**/.build"
-  - "PanMusic.xcodeproj"
+  - "Otokura.xcodeproj"
 
 disabled_rules:
   - trailing_comma

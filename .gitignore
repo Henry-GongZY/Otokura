@@ -8,7 +8,7 @@ build/
 .swiftpm/
 
 # Generated Xcode project (regenerate via `xcodegen generate`)
-PanMusic.xcodeproj/
+Otokura.xcodeproj/
 
 # Secrets & local overrides
 *.xcconfig.local

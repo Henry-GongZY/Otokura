@@ -1,6 +1,6 @@
-name: PanMusic
+name: Otokura
 options:
-  bundleIdPrefix: com.panmusic
+  bundleIdPrefix: com.otokura
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -8,16 +8,16 @@ options:
   createIntermediateGroups: true
 
 packages:
-  PanMusicCore:
-    path: Packages/PanMusicCore
-  PanMusicLibrary:
-    path: Packages/PanMusicLibrary
-  PanMusicCloud:
-    path: Packages/PanMusicCloud
-  PanMusicAudio:
-    path: Packages/PanMusicAudio
-  PanMusicUI:
-    path: Packages/PanMusicUI
+  OtokuraCore:
+    path: Packages/OtokuraCore
+  OtokuraLibrary:
+    path: Packages/OtokuraLibrary
+  OtokuraCloud:
+    path: Packages/OtokuraCloud
+  OtokuraAudio:
+    path: Packages/OtokuraAudio
+  OtokuraUI:
+    path: Packages/OtokuraUI
 
 settings:
   base:
@@ -26,7 +26,7 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
 targets:
-  PanMusic:
+  Otokura:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
@@ -35,13 +35,13 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: PanMusic
+        CFBundleDisplayName: Otokura
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
         CFBundleURLTypes:
-          - CFBundleURLName: com.panmusic.ios.oauth
+          - CFBundleURLName: com.otokura.ios.oauth
             CFBundleURLSchemes:
-              - panmusic
+              - otokura
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true
@@ -50,7 +50,7 @@ targets:
         NSBonjourServices:
           - _smb._tcp
           - _http._tcp
-        NSLocalNetworkUsageDescription: PanMusic 需要访问本地网络以发现并连接局域网 SMB/WebDAV 音乐库以及启用 Wi-Fi 无线传歌。
+        NSLocalNetworkUsageDescription: Otokura 需要访问本地网络以发现并连接局域网 SMB/WebDAV 音乐库以及启用 Wi-Fi 无线传歌。
         UIBackgroundModes:
           - audio
         UILaunchScreen: {}
@@ -62,29 +62,29 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
     entitlements:
-      path: App/PanMusic.entitlements
+      path: App/Otokura.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.panmusic.ios
+          - group.com.otokura.ios
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.panmusic.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.otokura.ios
         INFOPLIST_FILE: App/Info.plist
-        CODE_SIGN_ENTITLEMENTS: App/PanMusic.entitlements
+        CODE_SIGN_ENTITLEMENTS: App/Otokura.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
-      - target: PanMusicWidgets
+      - target: OtokuraWidgets
         embed: true
-      - package: PanMusicCore
-      - package: PanMusicLibrary
-      - package: PanMusicCloud
-      - package: PanMusicAudio
-      - package: PanMusicUI
+      - package: OtokuraCore
+      - package: OtokuraLibrary
+      - package: OtokuraCloud
+      - package: OtokuraAudio
+      - package: OtokuraUI
     scheme:
       testTargets: []
 
-  PanMusicWidgets:
+  OtokuraWidgets:
     type: app-extension
     platform: iOS
     deploymentTarget: "17.0"
@@ -94,27 +94,27 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: PanMusic Widgets
+        CFBundleDisplayName: Otokura Widgets
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
-      path: Widgets/PanMusicWidgets.entitlements
+      path: Widgets/OtokuraWidgets.entitlements
       properties:
         com.apple.security.application-groups:
-          - group.com.panmusic.ios
+          - group.com.otokura.ios
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.panmusic.ios.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.otokura.ios.widgets
         INFOPLIST_FILE: Widgets/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Widgets/PanMusicWidgets.entitlements
+        CODE_SIGN_ENTITLEMENTS: Widgets/OtokuraWidgets.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         APPLICATION_EXTENSION_API_ONLY: YES
     dependencies:
-      - package: PanMusicCore
+      - package: OtokuraCore
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
       - sdk: AppIntents.framework
