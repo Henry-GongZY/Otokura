@@ -43,3 +43,25 @@
 - [x] **T6.2** Gapless playback & crossfade transitions (`PanMusicAudio`)
 - [x] **T6.3** WidgetKit Now Playing widget & Siri AppIntents (`App` / `Widgets`)
 - [x] **T6.4** 10k-track benchmark, memory leak audit & App Store privacy checklist (All)
+
+## Phase 7: Doujin Library Schema, Remote Tag Reader & Path Parser
+- [ ] **T7.1** Doujin music domain models, `003-doujin-metadata` migration & extended FTS5 (`PanMusicCore` / `PanMusicLibrary`)
+- [ ] **T7.2** Remote HTTP Range lightweight tag/artwork header reader & Shift-JIS encoding fix (`PanMusicCloud` / `PanMusicLibrary`)
+- [ ] **T7.3** `PanMusicScraper` package & Japanese doujin path/event/catalog/RJ query parser (`PanMusicScraper`)
+- [ ] **T7.4** CUE sheet parser (Shift-JIS/UTF-8) & virtual track range playback (`PanMusicLibrary` / `PanMusicAudio`)
+
+## Phase 8: Multi-Source Scraper Engine (Japanese Doujin Ecosystem)
+- [ ] **T8.1** Scraper orchestrator, confidence scorer, per-source rate limiter, cache & rollback (`PanMusicScraper`)
+- [ ] **T8.2** TouhouDB, VocaDB & THBWiki open API scrapers (`PanMusicScraper`)
+- [ ] **T8.3** VGMdb & MusicBrainz + Cover Art Archive scrapers (`PanMusicScraper`)
+- [ ] **T8.4** DLsite (`RJ`/`VJ`) scraper & BOOTH / Bandcamp URL structured metadata helper (`PanMusicScraper`)
+- [ ] **T8.5** LRCLIB / THBWiki lyrics scraper & bilingual synced LRC parser (`PanMusicScraper` / `PanMusicLibrary`)
+
+## Phase 9: Scraping Workbench UI & Doujin Browsing Experience
+- [ ] **T9.1** Scrape center UI, manual candidate matching, field diff preview, field locks & batch queue (`PanMusicUI`)
+- [ ] **T9.2** Circle / Event / Original / Folder browsing views, bilingual lyrics UI & Booklet/Scans viewer (`PanMusicUI`)
+
+## Phase 10: Daily-Driver Polish, Audio Loudness & Release Readiness
+- [ ] **T10.1** Network policy (`NWPathMonitor` Wi-Fi-only guard), direct cloud tap-to-stream & real-device storage QA (`PanMusicCloud` / `PanMusicAudio` / `PanMusicUI`)
+- [ ] **T10.2** ReplayGain / EBU R128 loudness normalization & optional local tag write-back (`PanMusicAudio` / `PanMusicLibrary`)
+- [ ] **T10.3** iPad split-view layout, App Icon / visual polish, CarPlay evaluation & TestFlight endurance QA (All)

@@ -90,6 +90,32 @@ brew install xcodegen swiftlint
 
 ---
 
+### Phase 7：同人曲库模型升级、云端轻量读头与路径解析
+> **新增模块规划**：引入独立 Swift Package `Packages/PanMusicScraper`（仅依赖 `Foundation` 与 `PanMusicCore`，无 UI / SQLite 耦合），与 `PanMusicLibrary` / `PanMusicCloud` 配合形成「线索提取 → 多源检索 → 置信度打分 → 人工确认落库」的刮削流水线。
+
+- **T7.1 (`PanMusicCore` / `PanMusicLibrary`)**：扩展同人音乐领域模型与数据库迁移（`003-doujin-metadata`），支持社团（`circle`）、展会（`event`）、型番（`catalogNumber`）、外部作品 ID（VGMdb / TouhouDB / VocaDB / DLsite / MusicBrainz）、结构化职人（Vocal / Arranger / Composer / Lyricist / CV）、原作与原曲（`originalWork` / `originalTrack`）、多语言检索别名（日文/罗马音/中文）及刮削锁定字段（`scrapeStatus` / `lockedFields`），同步扩展 `tracks_fts` 全文索引。
+- **T7.2 (`PanMusicCloud` / `PanMusicLibrary`)**：实现云端轻量 Range 标签读头（通过 `fetchBytes(at:byteRange:)` 仅拉取头尾 64–256KB 解析 ID3v2 / FLAC Vorbis Comment & PICTURE / MP4 atom / Opus Tags），并支持 Shift-JIS / EUC-JP / GBK 乱码探测与修复。
+- **T7.3 (`PanMusicScraper`)**：初始化 `Packages/PanMusicScraper` 模块并实现日本同人目录与文件名语义解析器，从路径中提取展会（Comiket / 例大祭 / 紅楼夢 / M3 / ボーマス等）、社团、型番、DLsite 作品号（`RJ`/`VJ`）、Disc 编号、曲目职人及原曲线索，输出结构化 `ScrapeQuery`。
+- **T7.4 (`PanMusicLibrary` / `PanMusicAudio`)**：实现 `.cue` 分轨表解析（自动处理 Shift-JIS / UTF-8-BOM 编码），支持将整轨无损（FLAC/WAV/APE）映射为带 `cueStartTime`/`cueEndTime` 的逻辑曲目并在 `NativeAudioEngine` 中按区段播放与无缝切轨。
+
+### Phase 8：多数据源刮削引擎（日本同人生态核心）
+- **T8.1 (`PanMusicScraper`)**：设计并实现统一刮削协议（`MetadataScraperProvider` / `LyricsScraperProvider` / `ArtworkScraperProvider`）、编排器、多维度置信度评分（型番/RJ号精确命中 > 展会+社团+曲目数 > 时长分布 > 日文全半角/繁简/假名归一化模糊匹配）、单源独立 `RateLimiter`、本地响应缓存与刮削快照回滚机制。
+- **T8.2 (`PanMusicScraper`)**：实现东方与 VOCALOID 官方开放 API 刮削器——`TouhouDBProvider`（REST API v1）、`VocaDBProvider`（REST API v1）与 `THBWikiProvider`（MediaWiki/Cargo API，补全中文译名、原曲考据与中文翻译歌词）。
+- **T8.3 (`PanMusicScraper`)**：实现泛同人、音游与日音核心刮削器——`VGMdbProvider`（支持型番精确检索、多语言曲目表、展会与高清封面，支持配置镜像或自定义端点）与 `MusicBrainzProvider` + Cover Art Archive 兜底刮削器。
+- **T8.4 (`PanMusicScraper`)**：实现同人贩售平台与语音/ASMR 扩展——`DLsiteProvider`（基于 `RJ`/`VJ` 编号提取社团、声优 CV、标签、简介与高清封面）及 `BOOTH` / `Bandcamp` 链接辅助刮削（解析公开 JSON-LD / OpenGraph 元数据）。
+- **T8.5 (`PanMusicScraper` / `PanMusicLibrary`)**：接入 `LRCLIB` 开放时间轴歌词 API 与 `THBWiki` 歌词提取，并升级 `LRCParser` 支持同时间戳双行双语歌词（日文原文 + 中文翻译）。
+
+### Phase 9：刮削工作流 UI 与同人专属浏览体验
+- **T9.1 (`PanMusicUI`)**：实现刮削中心与手动匹配工作台——专辑/单曲智能匹配、手动改词/改型番搜索候选、字段级 Diff 对比预览、手工修改字段锁定，以及全库/目录批量刮削队列（高置信度自动写入，中低置信度进入待确认列表）。
+- **T9.2 (`PanMusicUI`)**：新增同人专属浏览维度（按 **社团 Circle**、**展会 Event**、**原曲 Original**、**文件夹** 浏览）、播放页双语同步歌词与完整职人信息卡，以及专辑详情页内置 `Scans/` / `Booklet/` 电子歌词本扫图查看器。
+
+### Phase 10：日常主力稳定性、音质进阶与真机发布闭环
+- **T10.1 (`PanMusicCloud` / `PanMusicAudio` / `PanMusicUI`)**：打通云盘与离线实战闭环——接入 `NWPathMonitor` 让「仅 Wi-Fi 下载/串流」策略真实生效、支持云盘目录单曲直接点击串流试听，完成 Alist WebDAV、群晖/TrueNAS SMB 及三大 OAuth 网盘真机联调清单。
+- **T10.2 (`PanMusicAudio` / `PanMusicLibrary`)**：实现 ReplayGain / EBU R128 响度标准化（均衡不同同人社团母带音量差异）与可选的本地文件标签/封面安全回写。
+- **T10.3 (All)**：iPad 分栏布局适配、App Icon 与启动页打磨、CarPlay 评估/适配及 TestFlight 真机长时后台播放压测。
+
+---
+
 ## 五、GLM 5.3 Flash 派单 Prompt 模板
 
 ```text
