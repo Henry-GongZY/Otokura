@@ -7,6 +7,9 @@ public enum CloudMountKind: String, CaseIterable, Identifiable, Sendable {
     case googleDrive
     case oneDrive
     case dropbox
+    case baiduNetdisk
+    case aliyunDrive
+    case openListWebDAV
     case smb
     case webDAV
     case localFiles
@@ -19,8 +22,10 @@ public enum CloudMountKind: String, CaseIterable, Identifiable, Sendable {
         case .googleDrive: .googleDrive
         case .oneDrive: .oneDrive
         case .dropbox: .dropbox
+        case .baiduNetdisk: .baiduNetdisk
+        case .aliyunDrive: .aliyunDrive
+        case .openListWebDAV, .webDAV: .webDAV
         case .smb: .smb
-        case .webDAV: .webDAV
         case .localFiles: .localFiles
         }
     }
@@ -31,6 +36,9 @@ public enum CloudMountKind: String, CaseIterable, Identifiable, Sendable {
         case .googleDrive: "Google Drive"
         case .oneDrive: "OneDrive"
         case .dropbox: "Dropbox"
+        case .baiduNetdisk: "百度网盘"
+        case .aliyunDrive: "阿里云盘"
+        case .openListWebDAV: "OpenList / AList（夸克等）"
         case .smb: "SMB / NAS"
         case .webDAV: "WebDAV"
         case .localFiles: "本地文件夹"
@@ -43,33 +51,37 @@ public enum CloudMountKind: String, CaseIterable, Identifiable, Sendable {
         case .googleDrive: "OAuth2 PKCE 授权挂载 Google 云端硬盘"
         case .oneDrive: "Microsoft Graph API 授权挂载 OneDrive"
         case .dropbox: "Dropbox API v2 授权挂载云端曲库"
+        case .baiduNetdisk: "百度开放平台 xpan API（支持个人开发者与 Range 串流）"
+        case .aliyunDrive: "阿里云盘官方 OpenAPI PKCE（需开放平台凭证或代理）"
+        case .openListWebDAV: "通过 WebDAV 聚合挂载夸克网盘、115、天翼与阿里云盘"
         case .smb: "支持局域网 Bonjour 自动发现与 SMBv2/v3"
-        case .webDAV: "挂载 Alist / Nextcloud / 个人 HTTPS WebDAV"
+        case .webDAV: "挂载 Nextcloud / 坚果云 / 自建 HTTPS WebDAV"
         case .localFiles: "挂载 App 文稿目录或 Files 外部音乐目录"
         }
     }
 
     /// SF Symbol icon name.
     public var systemImage: String {
-        providerType.systemImage
+        if self == .openListWebDAV { return "square.stack.3d.up.fill" }
+        return providerType.systemImage
     }
 
-    /// Whether the provider uses browser OAuth2 PKCE authentication.
+    /// Whether the provider uses browser OAuth2 authentication.
     public var isOAuth: Bool {
         switch self {
-        case .googleDrive, .oneDrive, .dropbox: true
-        case .smb, .webDAV, .localFiles: false
+        case .googleDrive, .oneDrive, .dropbox, .baiduNetdisk, .aliyunDrive: true
+        case .openListWebDAV, .smb, .webDAV, .localFiles: false
         }
     }
 
-    /// Cloud-drive choices grouped separately from LAN/local storage.
+    /// Cloud-drive choices grouped separately from LAN/relay/local storage.
     public static var cloudDrives: [CloudMountKind] {
-        [.googleDrive, .oneDrive, .dropbox]
+        [.googleDrive, .oneDrive, .dropbox, .baiduNetdisk, .aliyunDrive]
     }
 
-    /// LAN and local storage choices.
+    /// Relay, LAN, and local storage choices.
     public static var networkAndLocal: [CloudMountKind] {
-        [.smb, .webDAV, .localFiles]
+        [.openListWebDAV, .smb, .webDAV, .localFiles]
     }
 }
 
@@ -83,6 +95,8 @@ public extension CloudProviderType {
         case .googleDrive: "Google Drive"
         case .oneDrive: "OneDrive"
         case .dropbox: "Dropbox"
+        case .baiduNetdisk: "百度网盘"
+        case .aliyunDrive: "阿里云盘"
         }
     }
 
@@ -95,20 +109,32 @@ public extension CloudProviderType {
         case .googleDrive: "externaldrive.badge.icloud"
         case .oneDrive: "cloud.fill"
         case .dropbox: "shippingbox.fill"
+        case .baiduNetdisk: "cloud.circle.fill"
+        case .aliyunDrive: "externaldrive.fill.badge.icloud"
         }
     }
 }
 
-/// Request parameters for interactive OAuth2 PKCE mounting.
+/// Request parameters for interactive OAuth2 mounting.
 public struct OAuthMountRequest: Sendable {
     public var account: CloudAccount
     public var redirectURI: URL
     public var tenant: String
+    public var tokenEndpoint: URL?
+    public var clientSecret: String?
 
-    public init(account: CloudAccount, redirectURI: URL, tenant: String = "common") {
+    public init(
+        account: CloudAccount,
+        redirectURI: URL,
+        tenant: String = "common",
+        tokenEndpoint: URL? = nil,
+        clientSecret: String? = nil
+    ) {
         self.account = account
         self.redirectURI = redirectURI
         self.tenant = tenant
+        self.tokenEndpoint = tokenEndpoint
+        self.clientSecret = clientSecret
     }
 }
 
@@ -135,8 +161,10 @@ public struct DefaultCloudOAuthConnector: CloudOAuthConnecting {
         let configuration = try Self.makeConfiguration(
             providerType: request.account.providerType,
             clientID: clientID,
+            clientSecret: request.clientSecret,
             redirectURI: request.redirectURI,
-            tenant: request.tenant)
+            tenant: request.tenant,
+            tokenEndpoint: request.tokenEndpoint)
         let sessionManager = OAuthSessionManager(
             accountID: request.account.id,
             configuration: configuration,
@@ -156,8 +184,10 @@ public struct DefaultCloudOAuthConnector: CloudOAuthConnecting {
               let config = try? Self.makeConfiguration(
                   providerType: account.providerType,
                   clientID: clientID,
+                  clientSecret: try? keychain.read(accountID: account.id, field: .clientSecret),
                   redirectURI: redirectURI,
-                  tenant: "common") else {
+                  tenant: "common",
+                  tokenEndpoint: account.serverURL) else {
             return nil
         }
         let sessionManager = OAuthSessionManager(
@@ -170,8 +200,10 @@ public struct DefaultCloudOAuthConnector: CloudOAuthConnecting {
     static func makeConfiguration(
         providerType: CloudProviderType,
         clientID: String,
+        clientSecret: String? = nil,
         redirectURI: URL,
-        tenant: String
+        tenant: String,
+        tokenEndpoint: URL? = nil
     ) throws -> OAuthProviderConfiguration {
         switch providerType {
         case .googleDrive:
@@ -184,6 +216,18 @@ public struct DefaultCloudOAuthConnector: CloudOAuthConnecting {
                 tenant: effectiveTenant.isEmpty ? "common" : effectiveTenant)
         case .dropbox:
             return .dropbox(clientID: clientID, redirectURI: redirectURI)
+        case .baiduNetdisk:
+            return .baiduNetdisk(
+                clientID: clientID,
+                clientSecret: clientSecret,
+                redirectURI: redirectURI,
+                tokenEndpoint: tokenEndpoint)
+        case .aliyunDrive:
+            return .aliyunDrive(
+                clientID: clientID,
+                clientSecret: clientSecret,
+                redirectURI: redirectURI,
+                tokenEndpoint: tokenEndpoint)
         case .localFiles, .webDAV, .smb:
             throw CloudProviderError.unsupportedOperation(
                 description: "\(providerType.displayTitle) 不使用 OAuth 认证")
@@ -201,6 +245,10 @@ public struct DefaultCloudOAuthConnector: CloudOAuthConnecting {
             return OneDriveProvider(account: account, sessionManager: sessionManager)
         case .dropbox:
             return DropboxProvider(account: account, sessionManager: sessionManager)
+        case .baiduNetdisk:
+            return BaiduNetdiskProvider(account: account, sessionManager: sessionManager)
+        case .aliyunDrive:
+            return AliyunDriveProvider(account: account, sessionManager: sessionManager)
         case .localFiles, .webDAV, .smb:
             throw CloudProviderError.unsupportedOperation(description: "Unsupported OAuth provider")
         }
@@ -265,7 +313,7 @@ public enum CloudProviderFactory {
             return WebDAVProvider(account: account, configuration: config)
         case .smb:
             return try? smbBuilder.restoreProvider(account: account, keychain: keychain)
-        case .googleDrive, .oneDrive, .dropbox:
+        case .googleDrive, .oneDrive, .dropbox, .baiduNetdisk, .aliyunDrive:
             let redirectURL = resolvedRedirectURL(for: account)
             return oauthConnector.restore(
                 account: account,

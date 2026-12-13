@@ -55,6 +55,7 @@ public final class CloudBrowserViewModel {
     public var oauthClientID = ""
     public var oauthTenant = "common"
     public var oauthRedirectURI = CloudProviderFactory.defaultOAuthRedirectString
+    public var oauthTokenEndpoint = ""
 
     nonisolated(unsafe) private var progressConsumer: Task<Void, Never>?
     nonisolated(unsafe) var smbDiscoveryTask: Task<Void, Never>?

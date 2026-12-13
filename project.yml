@@ -53,6 +53,10 @@ targets:
           OneDriveClientID: $(OTOKURA_ONEDRIVE_CLIENT_ID)
           OneDriveTenant: $(OTOKURA_ONEDRIVE_TENANT)
           DropboxClientID: $(OTOKURA_DROPBOX_CLIENT_ID)
+          BaiduClientID: $(OTOKURA_BAIDU_CLIENT_ID)
+          BaiduTokenEndpoint: $(OTOKURA_BAIDU_TOKEN_ENDPOINT)
+          AliyunClientID: $(OTOKURA_ALIYUN_CLIENT_ID)
+          AliyunTokenEndpoint: $(OTOKURA_ALIYUN_TOKEN_ENDPOINT)
         ITSAppUsesNonExemptEncryption: false
         LSSupportsOpeningDocumentsInPlace: true
         UIFileSharingEnabled: true

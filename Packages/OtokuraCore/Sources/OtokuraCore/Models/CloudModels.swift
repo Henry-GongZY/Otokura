@@ -8,6 +8,8 @@ public enum CloudProviderType: String, Codable, CaseIterable, Hashable, Sendable
     case googleDrive
     case oneDrive
     case dropbox
+    case baiduNetdisk
+    case aliyunDrive
 }
 
 /// A configured storage mount. Secrets never live here; they are resolved

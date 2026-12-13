@@ -33,10 +33,12 @@ extension CloudBrowserViewModel {
             oauthClientID = savedID.isEmpty ? builtIn.clientID : savedID
             oauthTenant = builtIn.tenant
             oauthRedirectURI = builtIn.redirectURI
+            oauthTokenEndpoint = builtIn.tokenEndpoint ?? ""
         } else {
             oauthClientID = savedID
             oauthTenant = "common"
             oauthRedirectURI = CloudProviderFactory.defaultOAuthRedirectString
+            oauthTokenEndpoint = ""
         }
         syncGoogleRedirectURI(for: providerType)
     }
@@ -66,21 +68,31 @@ extension CloudBrowserViewModel {
         oauthClientID = builtIn.clientID
         oauthTenant = builtIn.tenant
         oauthRedirectURI = builtIn.redirectURI
+        oauthTokenEndpoint = builtIn.tokenEndpoint ?? ""
         return await addOAuthAccount(providerType)
     }
 
-    /// Executes OAuth2 PKCE login, verifies connectivity, and persists the cloud mount.
+    /// Executes OAuth2 login, verifies connectivity, and persists the cloud mount.
     @discardableResult
     public func addOAuthAccount(_ providerType: CloudProviderType) async -> Bool {
         syncGoogleRedirectURI(for: providerType)
-        guard let account = validatedOAuthAccount(for: providerType),
+        guard var account = validatedOAuthAccount(for: providerType),
               let redirectURL = validatedRedirectURL() else {
             return false
         }
+        let tokenEndpointURL = validatedOptionalTokenEndpointURL()
+        if !oauthTokenEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && tokenEndpointURL == nil {
+            return false
+        }
+        account.serverURL = tokenEndpointURL
         let clientID = account.clientID ?? ""
         setConnecting(true)
         defer { setConnecting(false) }
-        let request = OAuthMountRequest(account: account, redirectURI: redirectURL, tenant: oauthTenant)
+        let request = OAuthMountRequest(
+            account: account,
+            redirectURI: redirectURL,
+            tenant: oauthTenant,
+            tokenEndpoint: tokenEndpointURL)
         do {
             let provider = try await oauthConnector.connect(request: request, keychain: keychain)
             if oauthConfig.credential(for: providerType)?.clientID != clientID {
@@ -96,6 +108,30 @@ extension CloudBrowserViewModel {
             statusMessage = "授权失败：\(error.localizedDescription)"
             return false
         }
+    }
+
+    private func validatedOptionalTokenEndpointURL() -> URL? {
+        let trimmed = oauthTokenEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let url = URL(string: trimmed), let scheme = url.scheme, !scheme.isEmpty else {
+            statusMessage = "自定义 Token 代理地址格式无效"
+            return nil
+        }
+        return url
+    }
+
+    /// Normalizes an OpenList / AList base URL to `/dav` and mounts it over WebDAV.
+    @discardableResult
+    public func addOpenListAccount() async -> Bool {
+        guard let normalized = WebDAVConfiguration.normalizedOpenListURL(from: webDAVServerURL) else {
+            statusMessage = "请输入有效的 OpenList / AList 服务器地址（如 http://192.168.1.10:5244）"
+            return false
+        }
+        if webDAVName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            webDAVName = "OpenList"
+        }
+        webDAVServerURL = normalized.absoluteString
+        return await addWebDAVAccount()
     }
 
     private func validatedOAuthAccount(for providerType: CloudProviderType) -> CloudAccount? {

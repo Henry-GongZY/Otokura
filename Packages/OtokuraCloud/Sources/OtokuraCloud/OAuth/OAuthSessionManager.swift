@@ -1,134 +1,7 @@
-import AuthenticationServices
 import Foundation
 import OtokuraCore
-#if canImport(UIKit)
-import UIKit
-#elseif canImport(AppKit)
-import AppKit
-#endif
 
-/// Abstraction over interactive browser OAuth2 authorization (`ASWebAuthenticationSession`).
-public protocol OAuthWebAuthenticator: Sendable {
-    /// Presents `url` to the user and returns the redirected callback URL matching `callbackScheme`.
-    func authenticate(url: URL, callbackScheme: String) async throws -> URL
-}
-
-/// Abstraction over HTTP request execution for OAuth token exchange and cloud REST APIs.
-public protocol OAuthHTTPTransport: Sendable {
-    /// Performs `request` and returns the response body and `HTTPURLResponse`.
-    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
-}
-
-/// Production `OAuthHTTPTransport` backed by `URLSession`.
-public final class URLSessionHTTPTransport: OAuthHTTPTransport, @unchecked Sendable {
-    private let session: URLSession
-
-    public init(session: URLSession = .shared) {
-        self.session = session
-    }
-
-    public func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw CloudProviderError.network(description: "Non-HTTP response")
-            }
-            return (data, http)
-        } catch let error as CloudProviderError {
-            throw error
-        } catch let error as URLError {
-            switch error.code {
-            case .cancelled:
-                throw CloudProviderError.cancelled
-            case .timedOut:
-                throw CloudProviderError.timedOut
-            default:
-                throw CloudProviderError.network(description: error.localizedDescription)
-            }
-        } catch is CancellationError {
-            throw CloudProviderError.cancelled
-        } catch {
-            throw CloudProviderError.network(description: error.localizedDescription)
-        }
-    }
-}
-
-/// Production `OAuthWebAuthenticator` backed by `ASWebAuthenticationSession`.
-public final class ASWebAuthSessionAuthenticator: OAuthWebAuthenticator, @unchecked Sendable {
-    private let prefersEphemeralWebBrowserSession: Bool
-
-    public init(prefersEphemeralWebBrowserSession: Bool = false) {
-        self.prefersEphemeralWebBrowserSession = prefersEphemeralWebBrowserSession
-    }
-
-    public func authenticate(url: URL, callbackScheme: String) async throws -> URL {
-        try await startSessionOnMainActor(url: url, callbackScheme: callbackScheme)
-    }
-
-    @MainActor
-    private func startSessionOnMainActor(url: URL, callbackScheme: String) async throws -> URL {
-        let contextProvider = DefaultPresentationContextProvider()
-        return try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(
-                url: url,
-                callbackURLScheme: callbackScheme
-            ) { callbackURL, error in
-                // Retain contextProvider until the callback runs.
-                _ = contextProvider
-                if let authError = error as? ASWebAuthenticationSessionError,
-                   authError.code == .canceledLogin {
-                    continuation.resume(throwing: CloudProviderError.cancelled)
-                    return
-                }
-                if let error {
-                    continuation.resume(
-                        throwing: CloudProviderError.network(description: error.localizedDescription)
-                    )
-                    return
-                }
-                guard let callbackURL else {
-                    continuation.resume(
-                        throwing: CloudProviderError.unauthorized(provider: "OAuth")
-                    )
-                    return
-                }
-                continuation.resume(returning: callbackURL)
-            }
-            session.presentationContextProvider = contextProvider
-            session.prefersEphemeralWebBrowserSession = prefersEphemeralWebBrowserSession
-            if !session.start() {
-                continuation.resume(
-                    throwing: CloudProviderError.unsupportedOperation(
-                        description: "Unable to start ASWebAuthenticationSession"
-                    )
-                )
-            }
-        }
-    }
-}
-
-@MainActor
-private final class DefaultPresentationContextProvider: NSObject,
-    ASWebAuthenticationPresentationContextProviding {
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        #if canImport(UIKit)
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        if let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
-            return keyWindow
-        }
-        if let firstScene = scenes.first {
-            return UIWindow(windowScene: firstScene)
-        }
-        return ASPresentationAnchor()
-        #elseif canImport(AppKit)
-        return NSApplication.shared.keyWindow ?? NSWindow()
-        #else
-        return ASPresentationAnchor()
-        #endif
-    }
-}
-
-/// Manages OAuth2 PKCE login, Keychain token persistence, and single-flight refresh token renewal.
+/// Manages OAuth2 PKCE / Implicit login, Keychain token persistence, and single-flight refresh token renewal.
 public actor OAuthSessionManager {
     public nonisolated let accountID: UUID
     public nonisolated let configuration: OAuthProviderConfiguration
@@ -170,15 +43,21 @@ public actor OAuthSessionManager {
         }
         var items = components.queryItems ?? []
         items.append(contentsOf: [
-            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "response_type", value: configuration.usesImplicitGrant ? "token" : "code"),
             URLQueryItem(name: "client_id", value: configuration.clientID),
             URLQueryItem(name: "redirect_uri", value: configuration.redirectURI.absoluteString),
-            URLQueryItem(name: "code_challenge", value: pkce.codeChallenge),
-            URLQueryItem(name: "code_challenge_method", value: pkce.method),
             URLQueryItem(name: "state", value: state),
         ])
+        if !configuration.usesImplicitGrant {
+            items.append(contentsOf: [
+                URLQueryItem(name: "code_challenge", value: pkce.codeChallenge),
+                URLQueryItem(name: "code_challenge_method", value: pkce.method),
+            ])
+        }
         if !configuration.scopes.isEmpty {
-            items.append(URLQueryItem(name: "scope", value: configuration.scopes.joined(separator: " ")))
+            items.append(URLQueryItem(
+                name: "scope",
+                value: configuration.scopes.joined(separator: configuration.scopeSeparator)))
         }
         for key in configuration.extraAuthorizationParameters.keys.sorted() {
             items.append(URLQueryItem(name: key, value: configuration.extraAuthorizationParameters[key]))
@@ -201,8 +80,13 @@ public actor OAuthSessionManager {
         }
         let authURL = try buildAuthorizationURL(pkce: pkce, state: state)
         let callbackURL = try await authenticator.authenticate(url: authURL, callbackScheme: callbackScheme)
-        let code = try extractAuthorizationCode(from: callbackURL, expectedState: state)
-        let token = try await exchangeAuthorizationCode(code, codeVerifier: pkce.codeVerifier)
+        let token: OAuthToken
+        if configuration.usesImplicitGrant {
+            token = try extractImplicitToken(from: callbackURL, expectedState: state)
+        } else {
+            let code = try extractAuthorizationCode(from: callbackURL, expectedState: state)
+            token = try await exchangeAuthorizationCode(code, codeVerifier: pkce.codeVerifier)
+        }
         try persistToken(token)
         return token
     }
@@ -277,7 +161,46 @@ public actor OAuthSessionManager {
         return try await transport.data(for: retried)
     }
 
+    /// Sends `request` directly through the underlying HTTP transport without attaching `Authorization`.
+    /// Used for pre-signed CDN download links (Baidu `dlink`, Aliyun OSS URLs).
+    public func rawData(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await transport.data(for: request)
+    }
+
     // MARK: - Token endpoint helpers
+
+    private func extractImplicitToken(from callbackURL: URL, expectedState: String) throws -> OAuthToken {
+        let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)
+        var params: [String: String] = [:]
+        for item in components?.queryItems ?? [] {
+            if let value = item.value { params[item.name] = value }
+        }
+        if let fragment = components?.fragment, !fragment.isEmpty {
+            var fragComponents = URLComponents()
+            fragComponents.query = fragment
+            for item in fragComponents.queryItems ?? [] {
+                if let value = item.value { params[item.name] = value }
+            }
+        }
+        if let errorCode = params["error"] {
+            if errorCode == "access_denied" { throw CloudProviderError.cancelled }
+            throw CloudProviderError.unauthorized(provider: configuration.providerName)
+        }
+        if let returnedState = params["state"], returnedState != expectedState {
+            throw CloudProviderError.unauthorized(provider: configuration.providerName)
+        }
+        guard let accessToken = params["access_token"], !accessToken.isEmpty else {
+            throw CloudProviderError.unauthorized(provider: configuration.providerName)
+        }
+        let expiresAt = params["expires_in"].flatMap(Double.init).map { now().addingTimeInterval($0) }
+        return OAuthToken(
+            accessToken: accessToken,
+            refreshToken: params["refresh_token"],
+            tokenType: params["token_type"] ?? "Bearer",
+            expiresAt: expiresAt,
+            scope: params["scope"]
+        )
+    }
 
     private func extractAuthorizationCode(from callbackURL: URL, expectedState: String) throws -> String {
         let queryItems = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -333,9 +256,16 @@ public actor OAuthSessionManager {
         var request = URLRequest(url: configuration.tokenEndpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = Self.encodeForm(formFields)
+        switch configuration.tokenRequestFormat {
+        case .formURLEncoded:
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Self.encodeForm(formFields)
+        case .json:
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let dictionary = Dictionary(formFields, uniquingKeysWith: { _, latest in latest })
+            request.httpBody = try JSONSerialization.data(withJSONObject: dictionary)
+        }
 
         let (data, response) = try await transport.data(for: request)
         guard (200..<300).contains(response.statusCode) else {

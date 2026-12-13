@@ -51,6 +51,12 @@ public struct PKCEChallenge: Equatable, Hashable, Sendable {
     }
 }
 
+/// Body encoding used by an OAuth2 token endpoint.
+public enum OAuthTokenRequestFormat: String, Codable, Hashable, Sendable {
+    case formURLEncoded
+    case json
+}
+
 /// OAuth2 endpoint and client settings for one cloud storage provider.
 public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
     /// Human-readable provider identifier surfaced in errors (e.g. `"GoogleDrive"`).
@@ -62,6 +68,13 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
     public var tokenEndpoint: URL
     public var redirectURI: URL
     public var scopes: [String]
+    /// Separator used when joining `scopes` in the authorization URL (`" "` by default, `","` for Aliyun Drive).
+    public var scopeSeparator: String
+    /// When `true`, uses OAuth2 Implicit Grant (`response_type=token`) so mobile apps without a backend
+    /// can sign in to providers that do not support PKCE without a client secret (e.g. Baidu Netdisk).
+    public var usesImplicitGrant: Bool
+    /// Encoding format for token exchange/refresh requests (`.json` for Aliyun Drive OpenAPI).
+    public var tokenRequestFormat: OAuthTokenRequestFormat
     /// Additional query parameters appended to the authorization URL (e.g. `access_type=offline`).
     public var extraAuthorizationParameters: [String: String]
 
@@ -73,6 +86,9 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
         tokenEndpoint: URL,
         redirectURI: URL,
         scopes: [String],
+        scopeSeparator: String = " ",
+        usesImplicitGrant: Bool = false,
+        tokenRequestFormat: OAuthTokenRequestFormat = .formURLEncoded,
         extraAuthorizationParameters: [String: String] = [:]
     ) {
         self.providerName = providerName
@@ -82,6 +98,9 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
         self.tokenEndpoint = tokenEndpoint
         self.redirectURI = redirectURI
         self.scopes = scopes
+        self.scopeSeparator = scopeSeparator
+        self.usesImplicitGrant = usesImplicitGrant
+        self.tokenRequestFormat = tokenRequestFormat
         self.extraAuthorizationParameters = extraAuthorizationParameters
     }
 
@@ -171,6 +190,67 @@ public struct OAuthProviderConfiguration: Codable, Hashable, Sendable {
             extraAuthorizationParameters: [
                 "token_access_type": "offline",
             ]
+        )
+    }
+
+    /// Official Baidu Netdisk (`pan.baidu.com/union`) OAuth2 configuration.
+    ///
+    /// Uses Implicit Grant (`response_type=token`) automatically when neither `clientSecret` nor a
+    /// custom `tokenEndpoint` proxy is provided, so pure iOS builds work with only `AppKey` (`clientID`).
+    public static func baiduNetdisk(
+        clientID: String,
+        clientSecret: String? = nil,
+        redirectURI: URL,
+        tokenEndpoint: URL? = nil,
+        scopes: [String] = ["basic", "netdisk"]
+    ) -> OAuthProviderConfiguration {
+        guard let authURL = URL(string: "https://openapi.baidu.com/oauth/2.0/authorize"),
+              let defaultTokenURL = URL(string: "https://openapi.baidu.com/oauth/2.0/token") else {
+            preconditionFailure("Invalid static Baidu OAuth endpoints")
+        }
+        let hasSecret = !(clientSecret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let usesImplicit = !hasSecret && tokenEndpoint == nil
+        return OAuthProviderConfiguration(
+            providerName: "BaiduNetdisk",
+            clientID: clientID,
+            clientSecret: hasSecret ? clientSecret : nil,
+            authorizationEndpoint: authURL,
+            tokenEndpoint: tokenEndpoint ?? defaultTokenURL,
+            redirectURI: redirectURI,
+            scopes: scopes,
+            usesImplicitGrant: usesImplicit,
+            extraAuthorizationParameters: [
+                "display": "mobile",
+            ]
+        )
+    }
+
+    /// Official Aliyun Drive OpenAPI (`openapi.alipan.com`) OAuth2 PKCE configuration.
+    ///
+    /// Supports either direct PKCE against `openapi.alipan.com` or an optional custom `tokenEndpoint`
+    /// proxy when using an enterprise or third-party OAuth relay.
+    public static func aliyunDrive(
+        clientID: String,
+        clientSecret: String? = nil,
+        redirectURI: URL,
+        tokenEndpoint: URL? = nil,
+        scopes: [String] = ["user:base", "file:all:read"]
+    ) -> OAuthProviderConfiguration {
+        guard let authURL = URL(string: "https://openapi.alipan.com/oauth/authorize"),
+              let defaultTokenURL = URL(string: "https://openapi.alipan.com/oauth/access_token") else {
+            preconditionFailure("Invalid static Aliyun Drive OAuth endpoints")
+        }
+        let hasSecret = !(clientSecret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return OAuthProviderConfiguration(
+            providerName: "AliyunDrive",
+            clientID: clientID,
+            clientSecret: hasSecret ? clientSecret : nil,
+            authorizationEndpoint: authURL,
+            tokenEndpoint: tokenEndpoint ?? defaultTokenURL,
+            redirectURI: redirectURI,
+            scopes: scopes,
+            scopeSeparator: ",",
+            tokenRequestFormat: .json
         )
     }
 }

@@ -2,38 +2,48 @@ import Foundation
 import OtokuraCloud
 import OtokuraCore
 
-/// Built-in public OAuth2 PKCE credentials bundled via `Info.plist` / `.xcconfig`.
+/// Built-in public OAuth2 credentials bundled via `Info.plist` / `.xcconfig`.
 public struct OAuthBuiltInCredential: Equatable, Hashable, Sendable {
     public var clientID: String
     public var redirectURI: String
     public var tenant: String
+    public var tokenEndpoint: String?
 
-    public init(clientID: String, redirectURI: String, tenant: String = "common") {
+    public init(
+        clientID: String,
+        redirectURI: String,
+        tenant: String = "common",
+        tokenEndpoint: String? = nil
+    ) {
         self.clientID = clientID
         self.redirectURI = redirectURI
         self.tenant = tenant
+        self.tokenEndpoint = tokenEndpoint
     }
 }
 
-/// Resolves optional built-in OAuth2 PKCE client IDs packaged with the app.
-///
-/// When a provider has a built-in client ID configured, the UI offers one-tap
-/// browser sign-in without requiring users to manually enter developer IDs.
+/// Resolves optional built-in OAuth2 client IDs packaged with the app.
 public struct OAuthBuiltInConfig: Equatable, Hashable, Sendable {
     public var googleDrive: OAuthBuiltInCredential?
     public var oneDrive: OAuthBuiltInCredential?
     public var dropbox: OAuthBuiltInCredential?
+    public var baiduNetdisk: OAuthBuiltInCredential?
+    public var aliyunDrive: OAuthBuiltInCredential?
 
     public static let empty = OAuthBuiltInConfig()
 
     public init(
         googleDrive: OAuthBuiltInCredential? = nil,
         oneDrive: OAuthBuiltInCredential? = nil,
-        dropbox: OAuthBuiltInCredential? = nil
+        dropbox: OAuthBuiltInCredential? = nil,
+        baiduNetdisk: OAuthBuiltInCredential? = nil,
+        aliyunDrive: OAuthBuiltInCredential? = nil
     ) {
         self.googleDrive = googleDrive
         self.oneDrive = oneDrive
         self.dropbox = dropbox
+        self.baiduNetdisk = baiduNetdisk
+        self.aliyunDrive = aliyunDrive
     }
 
     /// Reads built-in OAuth client IDs from `bundle`'s `OtokuraOAuthConfig` dictionary.
@@ -46,11 +56,13 @@ public struct OAuthBuiltInConfig: Equatable, Hashable, Sendable {
         guard let table = info["OtokuraOAuthConfig"] as? [String: Any] else {
             return .empty
         }
-
-        let google = parseGoogleDrive(from: table)
-        let oneDrive = parseOneDrive(from: table)
-        let dropbox = parseDropbox(from: table)
-        return OAuthBuiltInConfig(googleDrive: google, oneDrive: oneDrive, dropbox: dropbox)
+        return OAuthBuiltInConfig(
+            googleDrive: parseGoogleDrive(from: table),
+            oneDrive: parseOneDrive(from: table),
+            dropbox: parseSimple(clientKey: "DropboxClientID", tokenKey: nil, from: table),
+            baiduNetdisk: parseSimple(clientKey: "BaiduClientID", tokenKey: "BaiduTokenEndpoint", from: table),
+            aliyunDrive: parseSimple(clientKey: "AliyunClientID", tokenKey: "AliyunTokenEndpoint", from: table)
+        )
     }
 
     /// Returns the built-in credential for `providerType`, if configured.
@@ -59,6 +71,8 @@ public struct OAuthBuiltInConfig: Equatable, Hashable, Sendable {
         case .googleDrive: googleDrive
         case .oneDrive: oneDrive
         case .dropbox: dropbox
+        case .baiduNetdisk: baiduNetdisk
+        case .aliyunDrive: aliyunDrive
         case .localFiles, .webDAV, .smb: nil
         }
     }
@@ -69,12 +83,8 @@ public struct OAuthBuiltInConfig: Equatable, Hashable, Sendable {
         }
         let explicitScheme = sanitized(table["GoogleReversedClientID"] as? String)
         let derivedScheme = OAuthProviderConfiguration.googleReversedClientScheme(from: clientID)
-        let redirectURI: String
-        if let scheme = explicitScheme ?? derivedScheme {
-            redirectURI = "\(scheme):/oauth2redirect"
-        } else {
-            redirectURI = CloudProviderFactory.defaultOAuthRedirectString
-        }
+        let redirectURI = (explicitScheme ?? derivedScheme).map { "\($0):/oauth2redirect" }
+            ?? CloudProviderFactory.defaultOAuthRedirectString
         return OAuthBuiltInCredential(clientID: clientID, redirectURI: redirectURI)
     }
 
@@ -89,13 +99,19 @@ public struct OAuthBuiltInConfig: Equatable, Hashable, Sendable {
             tenant: tenant)
     }
 
-    private static func parseDropbox(from table: [String: Any]) -> OAuthBuiltInCredential? {
-        guard let clientID = sanitized(table["DropboxClientID"] as? String) else {
+    private static func parseSimple(
+        clientKey: String,
+        tokenKey: String?,
+        from table: [String: Any]
+    ) -> OAuthBuiltInCredential? {
+        guard let clientID = sanitized(table[clientKey] as? String) else {
             return nil
         }
+        let tokenEndpoint = tokenKey.flatMap { sanitized(table[$0] as? String) }
         return OAuthBuiltInCredential(
             clientID: clientID,
-            redirectURI: CloudProviderFactory.defaultOAuthRedirectString)
+            redirectURI: CloudProviderFactory.defaultOAuthRedirectString,
+            tokenEndpoint: tokenEndpoint)
     }
 
     private static func sanitized(_ raw: String?) -> String? {

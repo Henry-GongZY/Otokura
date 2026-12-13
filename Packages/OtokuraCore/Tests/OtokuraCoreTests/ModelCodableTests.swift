@@ -109,8 +109,10 @@ final class ModelCodableTests: XCTestCase {
     }
 
     func testCloudProviderTypeCaseCoverage() {
-        XCTAssertEqual(CloudProviderType.allCases.count, 6)
+        XCTAssertEqual(CloudProviderType.allCases.count, 8)
         XCTAssertEqual(CloudProviderType(rawValue: "smb"), .smb)
+        XCTAssertEqual(CloudProviderType(rawValue: "baiduNetdisk"), .baiduNetdisk)
+        XCTAssertEqual(CloudProviderType(rawValue: "aliyunDrive"), .aliyunDrive)
         XCTAssertNil(CloudProviderType(rawValue: "ftp"))
     }
 

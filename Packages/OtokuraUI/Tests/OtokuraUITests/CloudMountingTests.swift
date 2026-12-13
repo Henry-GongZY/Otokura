@@ -128,7 +128,7 @@ final class CloudMountingTests: XCTestCase {
             XCTAssertEqual(viewModel.oauthClientID, "client-\(kind.rawValue)")
         }
 
-        XCTAssertEqual(appModel.mountedProviders.count, 3)
+        XCTAssertEqual(appModel.mountedProviders.count, CloudMountKind.cloudDrives.count)
         let scanned = await viewModel.scanCurrentAccountToLibrary()
         XCTAssertEqual(scanned?.added, 1)
         let libraryTracks = try await appModel.repository.allTracks()
@@ -251,6 +251,9 @@ final class CloudMountingTests: XCTestCase {
                 "OneDriveClientID": "ms-client-id",
                 "OneDriveTenant": "consumers",
                 "DropboxClientID": "$(OTOKURA_DROPBOX_CLIENT_ID)",
+                "BaiduClientID": "baidu-app-key",
+                "AliyunClientID": "aliyun-app-id",
+                "AliyunTokenEndpoint": "https://relay.example.com/alipan/token",
             ],
         ]
         let config = OAuthBuiltInConfig.fromInfoDictionary(info)
@@ -258,6 +261,9 @@ final class CloudMountingTests: XCTestCase {
         XCTAssertEqual(config.oneDrive?.clientID, "ms-client-id")
         XCTAssertEqual(config.oneDrive?.tenant, "consumers")
         XCTAssertNil(config.dropbox)
+        XCTAssertEqual(config.baiduNetdisk?.clientID, "baidu-app-key")
+        XCTAssertEqual(config.aliyunDrive?.clientID, "aliyun-app-id")
+        XCTAssertEqual(config.aliyunDrive?.tokenEndpoint, "https://relay.example.com/alipan/token")
 
         let appModel = try AppModelFactory.makeInMemory()
         let connector = StubOAuthConnector(rootURL: oauthRoot)
@@ -271,6 +277,8 @@ final class CloudMountingTests: XCTestCase {
 
         XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .googleDrive))
         XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .oneDrive))
+        XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .baiduNetdisk))
+        XCTAssertTrue(viewModel.hasBuiltInOAuth(for: .aliyunDrive))
         XCTAssertFalse(viewModel.hasBuiltInOAuth(for: .dropbox))
 
         let connected = await viewModel.quickConnectOAuth(.googleDrive)
@@ -278,6 +286,15 @@ final class CloudMountingTests: XCTestCase {
         XCTAssertEqual(
             connector.lastRequest?.redirectURI.absoluteString,
             "com.googleusercontent.apps.999-xyz:/oauth2redirect")
+
+        let baiduConnected = await viewModel.quickConnectOAuth(.baiduNetdisk)
+        XCTAssertTrue(baiduConnected)
+
+        let aliyunConnected = await viewModel.quickConnectOAuth(.aliyunDrive)
+        XCTAssertTrue(aliyunConnected)
+        XCTAssertEqual(
+            connector.lastRequest?.tokenEndpoint?.absoluteString,
+            "https://relay.example.com/alipan/token")
 
         let dropboxConnected = await viewModel.quickConnectOAuth(.dropbox)
         XCTAssertFalse(dropboxConnected)

@@ -24,10 +24,24 @@ public struct WebDAVConfiguration: Sendable {
         self.authMethod = authMethod
         self.trustSelfSigned = trustSelfSigned
     }
+    /// Normalizes a user-entered OpenList / AList server URL so it targets `/dav`.
+    public static func normalizedOpenListURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, var components = URLComponents(string: trimmed), components.scheme != nil else {
+            return nil
+        }
+        let cleanedPath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if cleanedPath.isEmpty {
+            components.path = "/dav"
+        }
+        return components.url
+    }
 }
 
-/// `URLSessionDelegate` that optionally accepts self-signed certificates.
-final class WebDAVSessionDelegate: NSObject, URLSessionDelegate {
+/// `URLSessionDelegate` that optionally accepts self-signed certificates and
+/// strips WebDAV `Authorization` headers when following cross-origin 302 redirects
+/// (e.g. OpenList / AList redirecting to Quark, Aliyun Drive, or 115 CDNs).
+final class WebDAVSessionDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     let trustSelfSigned: Bool
 
     init(trustSelfSigned: Bool) {
@@ -45,6 +59,24 @@ final class WebDAVSessionDelegate: NSObject, URLSessionDelegate {
             return
         }
         completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let originalHost = task.originalRequest?.url?.host?.lowercased(),
+              let targetHost = request.url?.host?.lowercased(),
+              originalHost != targetHost else {
+            completionHandler(request)
+            return
+        }
+        var sanitized = request
+        sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
+        completionHandler(sanitized)
     }
 }
 

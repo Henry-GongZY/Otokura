@@ -50,6 +50,14 @@
 	<string>Otokura 需要访问本地网络以发现并连接局域网 SMB/WebDAV 音乐库以及启用 Wi-Fi 无线传歌。</string>
 	<key>OtokuraOAuthConfig</key>
 	<dict>
+		<key>AliyunClientID</key>
+		<string>$(OTOKURA_ALIYUN_CLIENT_ID)</string>
+		<key>AliyunTokenEndpoint</key>
+		<string>$(OTOKURA_ALIYUN_TOKEN_ENDPOINT)</string>
+		<key>BaiduClientID</key>
+		<string>$(OTOKURA_BAIDU_CLIENT_ID)</string>
+		<key>BaiduTokenEndpoint</key>
+		<string>$(OTOKURA_BAIDU_TOKEN_ENDPOINT)</string>
 		<key>DropboxClientID</key>
 		<string>$(OTOKURA_DROPBOX_CLIENT_ID)</string>
 		<key>GoogleDriveClientID</key>

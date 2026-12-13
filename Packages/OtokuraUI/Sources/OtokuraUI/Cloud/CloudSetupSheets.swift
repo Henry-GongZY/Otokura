@@ -1,7 +1,6 @@
 import OtokuraCloud
 import OtokuraCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Unified sheet presenting all supported cloud drives, LAN protocols, and local folder mounts.
 struct AddCloudSourceSheet: View {
@@ -100,8 +99,10 @@ struct AddCloudSourceSheet: View {
     @ViewBuilder
     private func destinationView(for kind: CloudMountKind) -> some View {
         switch kind {
-        case .googleDrive, .oneDrive, .dropbox:
+        case .googleDrive, .oneDrive, .dropbox, .baiduNetdisk, .aliyunDrive:
             OAuthSetupForm(viewModel: viewModel, kind: kind, onConnected: { dismiss() })
+        case .openListWebDAV:
+            OpenListSetupForm(viewModel: viewModel, onConnected: { dismiss() })
         case .smb:
             SMBSetupForm(viewModel: viewModel, onConnected: { dismiss() })
         case .webDAV:
@@ -179,10 +180,14 @@ private struct OAuthSetupForm: View {
     private var advancedSection: some View {
         Section {
             DisclosureGroup("高级设置（自定义 OAuth 应用）", isExpanded: $showsAdvanced) {
-                TextField("OAuth Client ID", text: $viewModel.oauthClientID)
+                TextField("OAuth Client ID / AppKey", text: $viewModel.oauthClientID)
                     .autocorrectionDisabled()
                 if kind == .oneDrive {
                     TextField("Tenant（默认 common）", text: $viewModel.oauthTenant)
+                        .autocorrectionDisabled()
+                }
+                if kind == .baiduNetdisk || kind == .aliyunDrive {
+                    TextField("Token 代理地址（可选，留空走官方直连）", text: $viewModel.oauthTokenEndpoint)
                         .autocorrectionDisabled()
                 }
                 TextField("Redirect URI", text: $viewModel.oauthRedirectURI)
@@ -195,10 +200,16 @@ private struct OAuthSetupForm: View {
     }
 
     private var redirectHintText: String {
-        if kind == .googleDrive {
+        switch kind {
+        case .googleDrive:
             return "Google iOS 应用需使用反向 Client ID 回调（粘贴 Client ID 后自动生成），令牌仅保存在系统钥匙串。"
+        case .baiduNetdisk:
+            return "百度开放平台填写回调 \(CloudProviderFactory.defaultOAuthRedirectString)；留空代理地址时使用移动端免 Secret 授权。"
+        case .aliyunDrive:
+            return "需阿里云盘开放平台 Client ID（或自建 OAuth 代理）；若无开放平台资质，建议使用「OpenList / AList」。"
+        default:
+            return "默认回调地址为 \(CloudProviderFactory.defaultOAuthRedirectString)，令牌仅保存在系统钥匙串中。"
         }
-        return "默认回调地址为 \(CloudProviderFactory.defaultOAuthRedirectString)，令牌仅保存在系统钥匙串中。"
     }
 }
 
@@ -322,48 +333,6 @@ struct WebDAVSetupForm: View {
                     }
                 }
                 .disabled(viewModel.isConnecting)
-            }
-        }
-    }
-}
-
-private struct LocalFolderSetupForm: View {
-    @Bindable var viewModel: CloudBrowserViewModel
-    let onConnected: () -> Void
-    @State private var showsFolderPicker = false
-
-    var body: some View {
-        List {
-            Section("快速挂载") {
-                Button {
-                    Task {
-                        if await viewModel.mountAppDocumentsFolder() {
-                            onConnected()
-                        }
-                    }
-                } label: {
-                    Label("挂载 App 文稿目录", systemImage: "doc.on.doc")
-                }
-                Button {
-                    showsFolderPicker = true
-                } label: {
-                    Label("从「文件」选择外部目录...", systemImage: "folder.badge.plus")
-                }
-            }
-            Section {
-                Text("通过系统「文件」选择器授权的目录将保存安全书签，重开应用后仍可访问。")
-                    .font(OtokuraTheme.captionFont)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("挂载本地目录")
-        .fileImporter(isPresented: $showsFolderPicker, allowedContentTypes: [.folder]) { result in
-            if case .success(let folderURL) = result {
-                Task {
-                    if await viewModel.mountLocalFolder(url: folderURL) {
-                        onConnected()
-                    }
-                }
             }
         }
     }
